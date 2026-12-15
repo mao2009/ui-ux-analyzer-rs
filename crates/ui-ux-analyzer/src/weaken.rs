@@ -143,17 +143,6 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
             ));
         }
     }
-    for semantic in trusted.palette.semantic.keys() {
-        if !candidate.palette.semantic.contains_key(semantic) {
-            out.push(Weakening::new(
-                "semantic_color_removed",
-                format!("palette.semantic.{semantic}"),
-                "mapped",
-                "missing",
-                "a semantic colour mapping was removed",
-            ));
-        }
-    }
     for size in &candidate.typography.allowed_sizes {
         if !trusted.typography.allowed_sizes.contains(size) {
             out.push(Weakening::new(
@@ -223,11 +212,13 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                 required.screen_types.iter().map(String::as_str).collect();
             let after_scope: BTreeSet<&str> =
                 after.screen_types.iter().map(String::as_str).collect();
-            if after_scope != before_scope
-                && (before_scope.is_empty()
-                    || (after_scope.len() < before_scope.len()
-                        && after_scope.is_subset(&before_scope)))
-            {
+            let narrowed = after_scope != before_scope
+                && if before_scope.is_empty() {
+                    !after_scope.is_empty()
+                } else {
+                    !after_scope.is_superset(&before_scope)
+                };
+            if narrowed {
                 out.push(Weakening::new(
                     "required_component_scope_narrowed",
                     "components.require[].screen_types",
@@ -308,11 +299,13 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                     action.screen_types.iter().map(String::as_str).collect();
                 let after_scope: BTreeSet<&str> =
                     after.screen_types.iter().map(String::as_str).collect();
-                if after_scope != before_scope
-                    && (before_scope.is_empty()
-                        || (after_scope.len() < before_scope.len()
-                            && after_scope.is_subset(&before_scope)))
-                {
+                let narrowed = after_scope != before_scope
+                    && if before_scope.is_empty() {
+                        !after_scope.is_empty()
+                    } else {
+                        !after_scope.is_superset(&before_scope)
+                    };
+                if narrowed {
                     out.push(Weakening::new(
                         "action_scope_narrowed",
                         format!("terminology.actions.{}.screen_types", action.action),
@@ -401,6 +394,25 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                 "true",
                 "false",
                 "a read-only screen became writable",
+            ));
+        }
+        let common_before: Vec<&String> = before
+            .action_order
+            .iter()
+            .filter(|action| after.action_order.contains(action))
+            .collect();
+        let common_after: Vec<&String> = after
+            .action_order
+            .iter()
+            .filter(|action| before.action_order.contains(action))
+            .collect();
+        if common_before != common_after {
+            out.push(Weakening::new(
+                "action_order_reordered",
+                format!("screen_types.{screen_type}.action_order"),
+                before.action_order.join(", "),
+                after.action_order.join(", "),
+                "the enforced action order changed",
             ));
         }
         for action in &before.action_order {
@@ -588,7 +600,10 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
             ));
         }
     }
-    if trusted.baseline.is_some() && trusted.baseline != candidate.baseline {
+    if trusted.baseline.is_some()
+        && candidate.baseline.is_some()
+        && trusted.baseline != candidate.baseline
+    {
         out.push(Weakening::new(
             "baseline_changed",
             "baseline",
@@ -690,6 +705,23 @@ mod tests {
     fn identical_contracts_have_no_findings() {
         let trusted = contract(TRUSTED);
         assert!(diff(&trusted, &trusted).is_empty());
+    }
+
+    #[test]
+    fn reordered_action_order_is_detected() {
+        let trusted = contract(
+            r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],
+                "terminology":{"actions":[{"action":"a","label":"A"},{"action":"b","label":"B"}]},
+                "screen_types":{"list":{"action_order":["a","b"]}}}"#,
+        );
+        let candidate = contract(
+            r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],
+                "terminology":{"actions":[{"action":"a","label":"A"},{"action":"b","label":"B"}]},
+                "screen_types":{"list":{"action_order":["b","a"]}}}"#,
+        );
+        assert!(diff(&trusted, &candidate)
+            .iter()
+            .any(|item| item.kind == "action_order_reordered"));
     }
 
     #[test]

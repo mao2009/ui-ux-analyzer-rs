@@ -5,24 +5,58 @@
   "description": "Contract-as-SSOT for ui-ux-analyzer-rs. Unknown fields are rejected by both this schema and the Rust loader.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "include", "frameworks"],
+  "required": [
+    "schema_version",
+    "include",
+    "frameworks"
+  ],
   "properties": {
-    "schema_version": {"type": "integer", "enum": [1]},
-    "include": {"type": "array", "minItems": 1, "items": {"type": "string"}},
-    "exclude": {"type": "array", "items": {"type": "string"}},
+    "schema_version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "include": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "exclude": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "frameworks": {
       "type": "array",
       "minItems": 1,
-      "items": {"type": "string", "enum": ["winforms", "ui-model-json"]}
+      "items": {
+        "type": "string",
+        "enum": [
+          "winforms",
+          "ui-model-json"
+        ]
+      }
     },
     "tokens": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "color": {"$ref": "#/$defs/tokenMap"},
-        "spacing": {"$ref": "#/$defs/tokenMap"},
-        "font": {"$ref": "#/$defs/tokenMap"},
-        "forbid_raw_values": {"type": "boolean"}
+        "color": {
+          "$ref": "#/$defs/tokenMap"
+        },
+        "spacing": {
+          "$ref": "#/$defs/tokenMap"
+        },
+        "font": {
+          "$ref": "#/$defs/tokenMap"
+        },
+        "forbid_raw_values": {
+          "type": "boolean"
+        }
       }
     },
     "palette": {
@@ -31,11 +65,10 @@
       "properties": {
         "allowed_colors": {
           "type": "array",
-          "items": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
-        },
-        "semantic": {
-          "type": "object",
-          "additionalProperties": {"type": "string"}
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          }
         }
       }
     },
@@ -43,31 +76,61 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "allowed_sizes": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}},
-        "denied_families": {"type": "array", "items": {"type": "string"}}
+        "allowed_sizes": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "denied_families": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "spacing": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "allowed": {"type": "array", "items": {"type": "string"}}
+        "allowed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "components": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "deny": {"type": "array", "items": {"type": "string"}},
+        "deny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "require": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["component"],
+            "required": [
+              "component"
+            ],
             "properties": {
-              "component": {"type": "string"},
-              "screen_types": {"type": "array", "items": {"type": "string"}}
+              "component": {
+                "type": "string"
+              },
+              "screen_types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
             }
           }
         }
@@ -82,13 +145,30 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "term"],
+            "required": [
+              "id",
+              "term"
+            ],
             "properties": {
-              "id": {"type": "string"},
-              "term": {"type": "string"},
-              "replacement": {"type": "string"},
-              "match_mode": {"type": "string", "enum": ["exact", "contains"]},
-              "reason": {"type": "string"}
+              "id": {
+                "type": "string"
+              },
+              "term": {
+                "type": "string"
+              },
+              "replacement": {
+                "type": "string"
+              },
+              "match_mode": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "contains"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
             }
           }
         },
@@ -97,30 +177,53 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["action", "label"],
+            "required": [
+              "action",
+              "label"
+            ],
             "properties": {
-              "action": {"type": "string"},
-              "label": {"type": "string"},
-              "screen_types": {"type": "array", "items": {"type": "string"}}
+              "action": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "screen_types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
-        "require_consistent_labels": {"type": "boolean"}
+        "require_consistent_labels": {
+          "type": "boolean"
+        }
       }
     },
     "screen_types": {
       "type": "object",
-      "additionalProperties": {"$ref": "#/$defs/screenTypeRules"}
+      "additionalProperties": {
+        "$ref": "#/$defs/screenTypeRules"
+      }
     },
     "screen_type_map": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["glob", "screen_type"],
+        "required": [
+          "glob",
+          "screen_type"
+        ],
         "properties": {
-          "glob": {"type": "string"},
-          "screen_type": {"type": "string"}
+          "glob": {
+            "type": "string"
+          },
+          "screen_type": {
+            "type": "string"
+          }
         }
       }
     },
@@ -128,34 +231,66 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "roles_requiring_name": {"type": "array", "items": {"type": "string"}},
-        "roles_requiring_description": {"type": "array", "items": {"type": "string"}},
-        "min_contrast_ratio": {"type": "number", "minimum": 1, "maximum": 21}
+        "roles_requiring_name": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "roles_requiring_description": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "min_contrast_ratio": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 21
+        }
       }
     },
     "destructive": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "actions": {"type": "array", "items": {"type": "string"}},
-        "require_confirmation": {"type": "boolean"}
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "require_confirmation": {
+          "type": "boolean"
+        }
       }
     },
     "keyboard": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "unique_tab_index": {"type": "boolean"},
-        "deny_duplicate_shortcuts": {"type": "boolean"},
+        "unique_tab_index": {
+          "type": "boolean"
+        },
+        "deny_duplicate_shortcuts": {
+          "type": "boolean"
+        },
         "required_shortcuts": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["screen_type", "key"],
+            "required": [
+              "screen_type",
+              "key"
+            ],
             "properties": {
-              "screen_type": {"type": "string"},
-              "key": {"type": "string"}
+              "screen_type": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              }
             }
           }
         }
@@ -163,23 +298,68 @@
     },
     "severity": {
       "type": "object",
-      "additionalProperties": {"type": "string", "enum": ["error", "warning", "info"]}
+      "propertyNames": {
+        "pattern": "^UX-RS-[0-9]{3}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "error",
+          "warning",
+          "info"
+        ]
+      }
     },
     "exceptions": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["rule", "glob", "reason"],
+        "required": [
+          "rule",
+          "glob",
+          "reason"
+        ],
         "properties": {
-          "rule": {"type": "string", "pattern": "^UX-RS-[0-9]{3}$"},
-          "glob": {"type": "string"},
-          "reason": {"type": "string"}
+          "rule": {
+            "type": "string",
+            "enum": [
+              "UX-RS-001",
+              "UX-RS-002",
+              "UX-RS-003",
+              "UX-RS-004",
+              "UX-RS-005",
+              "UX-RS-006",
+              "UX-RS-007",
+              "UX-RS-008",
+              "UX-RS-009",
+              "UX-RS-010",
+              "UX-RS-011",
+              "UX-RS-012",
+              "UX-RS-013"
+            ]
+          },
+          "glob": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
-    "protected_paths": {"type": "array", "items": {"type": "string"}},
-    "baseline": {"type": "string"}
+    "protected_paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "baseline": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^/]"
+    }
   },
   "$defs": {
     "tokenMap": {
@@ -187,10 +367,16 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["value"],
+        "required": [
+          "value"
+        ],
         "properties": {
-          "value": {"type": "string"},
-          "description": {"type": "string"}
+          "value": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
         }
       }
     },
@@ -198,12 +384,39 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "required_actions": {"type": "array", "items": {"type": "string"}},
-        "forbidden_actions": {"type": "array", "items": {"type": "string"}},
-        "required_components": {"type": "array", "items": {"type": "string"}},
-        "forbidden_components": {"type": "array", "items": {"type": "string"}},
-        "read_only": {"type": "boolean"},
-        "action_order": {"type": "array", "items": {"type": "string"}}
+        "required_actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "forbidden_actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "required_components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "forbidden_components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "read_only": {
+          "type": "boolean"
+        },
+        "action_order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     }
   }

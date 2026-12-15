@@ -893,13 +893,21 @@ fn strip_comments(text: &str) -> String {
 fn initialize_component_body(text: &str) -> Option<(&str, usize)> {
     let start = text.find("InitializeComponent")?;
     let open = text[start..].find('{')? + start;
+    let chars: Vec<(usize, char)> = text[open..].char_indices().collect();
     let mut depth = 0usize;
     let mut state = 0u8; // 0 normal, 1 string, 2 verbatim, 3 char
     let mut escape = false;
-    for (offset, c) in text[open..].char_indices() {
-        if state == 0 {
-            match c {
+    let mut i = 0usize;
+    while i < chars.len() {
+        let (offset, c) = chars[i];
+        match state {
+            0 => match c {
                 '"' => state = 1,
+                '@' if chars.get(i + 1).map(|(_, c)| *c) == Some('"') => {
+                    state = 2;
+                    i += 2;
+                    continue;
+                }
                 '\'' => state = 3,
                 '{' => depth += 1,
                 '}' => {
@@ -909,21 +917,37 @@ fn initialize_component_body(text: &str) -> Option<(&str, usize)> {
                     }
                 }
                 _ => {}
+            },
+            1 => {
+                if escape {
+                    escape = false;
+                } else if c == '\\' {
+                    escape = true;
+                } else if c == '"' {
+                    state = 0;
+                }
             }
-        } else if state == 1 || state == 3 {
-            if escape {
-                escape = false;
-            } else if c == '\\' {
-                escape = true;
-            } else if (state == 1 && c == '"') || (state == 3 && c == '\'') {
-                state = 0;
+            2 => {
+                if c == '"' {
+                    if chars.get(i + 1).map(|(_, c)| *c) == Some('"') {
+                        i += 2;
+                        continue;
+                    }
+                    state = 0;
+                }
             }
+            3 => {
+                if escape {
+                    escape = false;
+                } else if c == '\\' {
+                    escape = true;
+                } else if c == '\'' {
+                    state = 0;
+                }
+            }
+            _ => {}
         }
-        // Verbatim strings are normalized away by strip_comments only for
-        // comment state; @"..." keeps its quotes here. Handle it simply:
-        if state == 2 && c == '"' {
-            state = 0;
-        }
+        i += 1;
     }
     None
 }

@@ -395,7 +395,13 @@ fn accessible_name(
     out: &mut Vec<Diagnostic>,
 ) {
     let Some(role) = component.role.as_deref() else {
-        if is_interactive_type(&component.component_type) {
+        if is_interactive_type(&component.component_type)
+            && (!contract.accessibility.roles_requiring_name.is_empty()
+                || !contract
+                    .accessibility
+                    .roles_requiring_description
+                    .is_empty())
+        {
             out.push(unresolved_diagnostic(
                 contract,
                 screen,
@@ -1026,40 +1032,39 @@ fn cross_screen(contract: &Contract, screens: &[Screen], out: &mut Vec<Diagnosti
                 }
             }
         }
-        if !contract.terminology.require_consistent_labels {
-            continue;
-        }
-        let mut labels: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
-        for screen in &group {
-            for component in &screen.components {
-                let (Some(action), Some(label)) = (
-                    component.action.as_deref(),
-                    component.visible_text.as_deref(),
-                ) else {
-                    continue;
-                };
-                match labels.get(action) {
-                    Some((expected, screen_id)) if *expected != label => out.push(
-                        location(
-                            Diagnostic::new(
-                                "UX-RS-011",
-                                contract.severity_for("UX-RS-011"),
-                                format!(
+        if contract.terminology.require_consistent_labels {
+            let mut labels: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+            for screen in &group {
+                for component in &screen.components {
+                    let (Some(action), Some(label)) = (
+                        component.action.as_deref(),
+                        component.visible_text.as_deref(),
+                    ) else {
+                        continue;
+                    };
+                    match labels.get(action) {
+                        Some((expected, screen_id)) if *expected != label => out.push(
+                            location(
+                                Diagnostic::new(
+                                    "UX-RS-011",
+                                    contract.severity_for("UX-RS-011"),
+                                    format!(
                                     "action {action:?} has different labels in {screen_id} and {}",
                                     screen.screen_id
                                 ),
-                                Precision::Exact,
-                            ),
-                            screen,
-                            component,
-                        )
-                        .contract_ref("terminology.require_consistent_labels")
-                        .expect(expected)
-                        .actual(label),
-                    ),
-                    Some(_) => {}
-                    None => {
-                        labels.insert(action, (label, &screen.screen_id));
+                                    Precision::Exact,
+                                ),
+                                screen,
+                                component,
+                            )
+                            .contract_ref("terminology.require_consistent_labels")
+                            .expect(expected)
+                            .actual(label),
+                        ),
+                        Some(_) => {}
+                        None => {
+                            labels.insert(action, (label, &screen.screen_id));
+                        }
                     }
                 }
             }
@@ -1182,6 +1187,28 @@ mod regression_tests {
                 "flag={flag}"
             );
         }
+    }
+
+    #[test]
+    fn action_type_consistency_survives_label_flag_false() {
+        let contract = contract(r#","terminology":{"require_consistent_labels":false}"#);
+        let mut button = component("a", "Button");
+        button.action = Some("search".into());
+        button.visible_text = Some("検索".into());
+        let mut textbox = component("b", "TextBox");
+        textbox.action = Some("search".into());
+        textbox.visible_text = Some("検索".into());
+        let diagnostics = evaluate(
+            &contract,
+            &[
+                screen("ScreenA", "list", vec![button]),
+                screen("ScreenB", "list", vec![textbox]),
+            ],
+            &[],
+        );
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.rule_id == "UX-RS-011" && item.message.contains("component types")));
     }
 
     #[test]

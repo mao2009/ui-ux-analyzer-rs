@@ -269,3 +269,72 @@ fn unsupported_output_formats_are_explicit_errors() {
     assert_eq!(code(&run(&["rules", "--format", "sarif"])), 2);
     assert_eq!(code(&run(&["extract", "--format", "human"])), 2);
 }
+
+#[test]
+fn baseline_cannot_turn_unresolved_into_clean() {
+    let dir = tempdir("baseline");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.ui.json"],"frameworks":["ui-model-json"],"baseline":"baseline.json"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("s.ui.json"),
+        r#"{"schema_version":1,"screens":[{"screen_id":"S","screen_type":"list","components":[
+            {"component_id":"x","component_type":"Button","unresolved":[{"attribute":"text","reason":"dynamic"}]}]}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("baseline.json"),
+        r#"{"schema_version":1,"entries":[{"rule_id":"UX-RS-012","screen_id":"S"}]}"#,
+    )
+    .unwrap();
+    let json = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&json), 1, "suppressed unresolved must not be clean");
+    let value: serde_json::Value = serde_json::from_str(&stdout(&json)).unwrap();
+    assert_eq!(value["summary"]["diagnostics"], 0);
+    let strict = run_in(&dir, &["check", "--strict"]);
+    assert_eq!(code(&strict), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn declared_source_file_cannot_select_an_exception() {
+    let dir = tempdir("exception-source");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.ui.json"],"frameworks":["ui-model-json"],
+            "accessibility":{"roles_requiring_name":["button"]},
+            "exceptions":[{"rule":"UX-RS-005","glob":"legacy/**","reason":"legacy"}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("model.ui.json"),
+        r#"{"schema_version":1,"screens":[{"screen_id":"S","screen_type":"list","source_file":"legacy/old.ui.json","components":[
+            {"component_id":"btn","component_type":"Button","role":"button"}]}]}"#,
+    )
+    .unwrap();
+    let output = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let diagnostics = value["diagnostics"].as_array().unwrap();
+    assert!(diagnostics
+        .iter()
+        .any(|item| item["rule_id"] == "UX-RS-005"));
+    assert!(diagnostics
+        .iter()
+        .all(|item| item["source_file"] == "model.ui.json"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn init_refuses_a_symlink() {
+    let dir = tempdir("init-symlink");
+    let outside = dir.join("outside.json");
+    std::os::unix::fs::symlink(&outside, dir.join("ui-ux.contract.json")).unwrap();
+    let output = run_in(&dir, &["init"]);
+    assert_eq!(code(&output), 2);
+    assert!(!outside.exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}

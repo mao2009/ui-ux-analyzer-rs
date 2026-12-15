@@ -12,6 +12,8 @@ pub const DEFAULT_MAX_BYTES: u64 = 8 * 1024 * 1024;
 pub const DEFAULT_MAX_FILES: usize = 20_000;
 /// Maximum directory depth during collection.
 const MAX_DEPTH: usize = 64;
+/// Maximum directory entries visited during collection.
+const MAX_ENTRIES: usize = 200_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum FsError {
@@ -31,6 +33,8 @@ pub enum FsError {
     Binary(String),
     #[error("too many files under the analysis root (limit {0})")]
     TooManyFiles(usize),
+    #[error("too many directory entries under the analysis root (limit {0})")]
+    TooManyEntries(usize),
     #[error("directory tree is deeper than the supported limit: {0}")]
     TooDeep(String),
     #[error("file changed while it was being opened: {0}")]
@@ -162,6 +166,7 @@ pub fn collect_files(
         .filter_map(|pattern| Pattern::new(pattern).ok())
         .collect();
     let mut files = Vec::new();
+    let mut visited = 0usize;
     let mut stack = vec![(root.clone(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
         if depth > MAX_DEPTH {
@@ -172,6 +177,10 @@ pub fn collect_files(
             message: error.to_string(),
         })?;
         for entry in entries {
+            visited += 1;
+            if visited > MAX_ENTRIES {
+                return Err(FsError::TooManyEntries(MAX_ENTRIES));
+            }
             let entry = entry.map_err(|error| FsError::Io {
                 path: display(&dir),
                 message: error.to_string(),
@@ -186,17 +195,23 @@ pub fn collect_files(
                 path: display(&path),
                 message: error.to_string(),
             })?;
+            let included = include.iter().any(|pattern| pattern.matches(&relative_str));
             if file_type.is_symlink() {
-                continue;
+                // Never follow symlinks: a swapped link must not remove a file
+                // from analysis silently.
+                return Err(FsError::Symlink(display(&path)));
             }
             if file_type.is_dir() {
                 stack.push((path, depth + 1));
                 continue;
             }
             if !file_type.is_file() {
+                if included {
+                    return Err(FsError::NotRegularFile(display(&path)));
+                }
                 continue;
             }
-            if include.iter().any(|pattern| pattern.matches(&relative_str)) {
+            if included {
                 files.push(relative.to_path_buf());
                 if files.len() > DEFAULT_MAX_FILES {
                     return Err(FsError::TooManyFiles(DEFAULT_MAX_FILES));
@@ -224,6 +239,19 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn collection_rejects_a_symlink_instead_of_skipping_it() {
+        let dir = tempdir("collect-symlink");
+        fs::write(dir.join("real.ui.json"), "{}").unwrap();
+        std::os::unix::fs::symlink(dir.join("real.ui.json"), dir.join("link.ui.json")).unwrap();
+        assert!(matches!(
+            collect_files(&dir, &["**/*.ui.json".into()], &[]),
+            Err(FsError::Symlink(_))
+        ));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -314,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn collection_is_sorted_and_skips_symlinks() {
+    fn collection_is_sorted() {
         let dir = tempdir("collect");
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(dir.join("b.ui.json"), "{}").unwrap();

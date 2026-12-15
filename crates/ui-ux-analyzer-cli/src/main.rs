@@ -165,8 +165,24 @@ fn load_contract(root: &Path, path: &Path) -> Result<Contract, String> {
 
 fn cmd_init(path: &Path, force: bool) -> CliResult {
     ensure_relative(path).map_err(|message| (2, message))?;
-    if path.exists() && !force {
-        return Err((2, format!("{} already exists; use --force", path.display())));
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err((
+                    2,
+                    format!("{} is a symlink or not a regular file", path.display()),
+                ));
+            }
+            if !force {
+                return Err((2, format!("{} already exists; use --force", path.display())));
+            }
+            std::fs::remove_file(path)
+                .map_err(|error| (2, format!("cannot replace {}: {error}", path.display())))?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err((2, format!("cannot inspect {}: {error}", path.display())));
+        }
     }
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -174,7 +190,13 @@ fn cmd_init(path: &Path, force: bool) -> CliResult {
                 .map_err(|error| (2, format!("cannot create {}: {error}", parent.display())))?;
         }
     }
-    std::fs::write(path, DEFAULT_CONTRACT)
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| (2, format!("cannot create {}: {error}", path.display())))?;
+    use std::io::Write;
+    file.write_all(DEFAULT_CONTRACT.as_bytes())
         .map_err(|error| (2, format!("cannot write {}: {error}", path.display())))?;
     eprintln!("ui-ux-analyzer: wrote {}", path.display());
     Ok(0)

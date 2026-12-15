@@ -192,9 +192,6 @@ pub struct Palette {
     /// Allowed raw colours as `#RRGGBB`. Empty means "not checked".
     #[serde(default)]
     pub allowed_colors: Vec<String>,
-    /// Semantic name -> colour token id.
-    #[serde(default)]
-    pub semantic: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -403,21 +400,6 @@ impl Contract {
                 return Err(ContractError::InvalidValue {
                     path: "palette.allowed_colors".into(),
                     message: format!("{color:?} is not #RRGGBB"),
-                });
-            }
-        }
-        for (semantic, token) in &self.palette.semantic {
-            let (kind, _) =
-                self.tokens
-                    .resolve(token)
-                    .map_err(|message| ContractError::UnknownReference {
-                        id: format!("{semantic} -> {token} ({message})"),
-                        referenced_by: "palette.semantic".into(),
-                    })?;
-            if kind != "color" {
-                return Err(ContractError::InvalidValue {
-                    path: format!("palette.semantic.{semantic}"),
-                    message: format!("{token:?} is not a color token"),
                 });
             }
         }
@@ -663,6 +645,17 @@ mod tests {
     }
 
     #[test]
+    fn absolute_or_parent_path_glob_is_rejected() {
+        for pattern in ["/etc/**/*.json", "../outside/**/*.json"] {
+            let text = MINIMAL.replace("**/*.ui.json", pattern);
+            assert!(matches!(
+                Contract::parse_str(&text),
+                Err(ContractError::InvalidGlob { .. })
+            ));
+        }
+    }
+
+    #[test]
     fn duplicate_deny_term_id_is_rejected() {
         let text = MINIMAL.replace(
             "\"frameworks\"",
@@ -675,10 +668,10 @@ mod tests {
     }
 
     #[test]
-    fn dangling_token_reference_is_rejected() {
+    fn dangling_action_reference_is_rejected() {
         let text = MINIMAL.replace(
             "\"frameworks\"",
-            "\"palette\":{\"semantic\":{\"fg\":\"color:missing\"}},\"frameworks\"",
+            "\"screen_types\":{\"list\":{\"required_actions\":[\"missing\"]}},\"frameworks\"",
         );
         assert!(matches!(
             Contract::parse_str(&text),

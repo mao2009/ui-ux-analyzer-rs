@@ -40,10 +40,7 @@
       "#000000",
       "#0B5FFF",
       "#B00020"
-    ],
-    "semantic": {
-      "foreground": "color:primary"
-    }
+    ]
   },
   "typography": {
     "allowed_sizes": [

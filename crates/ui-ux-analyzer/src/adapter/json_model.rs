@@ -29,10 +29,13 @@ pub fn extract(root: &Path, relative: &Path) -> Result<Extraction, crate::Analyz
     model.normalize().map_err(crate::AnalyzerError::Model)?;
     let file = relative.to_string_lossy().replace('\\', "/");
     for screen in &mut model.screens {
-        if screen.source_file.is_none() {
-            screen.source_file = Some(file.clone());
-        }
+        // The real input path always wins: a model-declared source_file must
+        // not be able to select a contract exception.
+        screen.source_file = Some(file.clone());
         for component in &mut screen.components {
+            if let Some(location) = &mut component.source_location {
+                location.file = file.clone();
+            }
             if component.provenance == Provenance::Unknown {
                 component.provenance = Provenance::DeclaredModel;
             }

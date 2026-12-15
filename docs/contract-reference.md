@@ -13,7 +13,7 @@ The loader rejects unknown fields and unsupported `schema_version` values.
 | `exclude` | no | Globs skipped during collection. |
 | `frameworks` | yes | Enabled adapters: `ui-model-json`, `winforms`. |
 | `tokens` | no | `color`/`spacing`/`font` token maps plus `forbid_raw_values`. |
-| `palette` | no | `allowed_colors` (`#RRGGBB`) and `semantic` name -> colour token. |
+| `palette` | no | `allowed_colors` (`#RRGGBB`). Semantic colour mappings are not implemented yet. |
 | `typography` | no | `allowed_sizes`, `denied_families`. |
 | `spacing` | no | `allowed` values. |
 | `components` | no | `deny` types and `require` entries (optional screen types). |
@@ -38,7 +38,6 @@ The loader rejects unknown fields and unsupported `schema_version` values.
   reference declared `terminology.actions`.
 - An action cannot be both required and forbidden for one screen type.
 - `read_only` requires explicit `forbidden_actions` (no implicit policy).
-- `palette.semantic` values must resolve to colour tokens.
 - `palette.allowed_colors` must be `#RRGGBB`.
 - `min_contrast_ratio` must be within 1..=21.
 - `severity` keys and `exceptions[].rule` must be known rule IDs.

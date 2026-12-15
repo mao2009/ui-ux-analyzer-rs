@@ -62,6 +62,13 @@ fn validate(schema: &Value, instance: &Value, root: &Value, path: &str) -> Resul
             return Err(format!("{path}: expected type {ty}, got {instance}"));
         }
     }
+    if let Some(min_length) = schema.get("minLength").and_then(Value::as_u64) {
+        if let Some(text) = instance.as_str() {
+            if (text.chars().count() as u64) < min_length {
+                return Err(format!("{path}: shorter than {min_length}"));
+            }
+        }
+    }
     if let Some(minimum) = schema.get("minimum").and_then(Value::as_f64) {
         if instance.as_f64().unwrap_or(f64::MIN) < minimum {
             return Err(format!("{path}: below minimum {minimum}"));
@@ -104,6 +111,16 @@ fn validate(schema: &Value, instance: &Value, root: &Value, path: &str) -> Resul
                     if !map.contains_key(key) {
                         return Err(format!("{path}: missing required property {key}"));
                     }
+                }
+            }
+            if let Some(names_schema) = schema.get("propertyNames") {
+                for key in map.keys() {
+                    validate(
+                        names_schema,
+                        &Value::String(key.clone()),
+                        root,
+                        &format!("{path}.<propertyName>"),
+                    )?;
                 }
             }
             let additional = schema.get("additionalProperties");
@@ -173,6 +190,31 @@ fn schema_and_loader_reject_the_same_unsupported_version() {
     let schema = schema();
     assert!(validate(&schema, &instance, &schema, "contract").is_err());
     assert!(Contract::parse_str(&instance.to_string()).is_err());
+}
+
+#[test]
+fn rule_lists_are_consistent() {
+    let workspace = workspace();
+    let readme = std::fs::read_to_string(workspace.join("README.md")).unwrap();
+    let rules_doc = std::fs::read_to_string(workspace.join("docs/rules.md")).unwrap();
+    let schema = schema();
+    let schema_ids: Vec<&str> = schema["properties"]["exceptions"]["items"]["properties"]["rule"]
+        ["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap())
+        .collect();
+    for rule in ui_ux_analyzer::diagnostic::RULES {
+        assert!(readme.contains(rule.id), "README.md lacks {}", rule.id);
+        assert!(
+            rules_doc.contains(rule.id),
+            "docs/rules.md lacks {}",
+            rule.id
+        );
+        assert!(schema_ids.contains(&rule.id), "schema lacks {}", rule.id);
+    }
+    assert_eq!(schema_ids.len(), ui_ux_analyzer::diagnostic::RULES.len());
 }
 
 #[test]

@@ -10,8 +10,7 @@
     "forbid_raw_values": false
   },
   "palette": {
-    "allowed_colors": [],
-    "semantic": {}
+    "allowed_colors": []
   },
   "typography": {
     "allowed_sizes": [],
