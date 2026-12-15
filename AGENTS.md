@@ -45,8 +45,8 @@ requires a newer Rust without an owner decision.
 - Never fabricate an attribute that the source does not contain. Record
   unresolved analysis instead.
 - Never treat "cannot analyze" as clean. strict mode fails closed with exit 2.
-- Keep the engine framework independent; framework specifics belong in an
-  adapter under `crates/ui-ux-analyzer/src/adapter/`.
+- Keep the engine framework independent; framework specifics belong in a
+  `ui-ux-adapter-*` crate that depends only on `ui-ux-model`.
 - Input sources are read-only. Use `safefs` for reads (path traversal, symlink,
   file type and size checks).
 - Minimal dependencies. Do not add an abstraction for a single use.
