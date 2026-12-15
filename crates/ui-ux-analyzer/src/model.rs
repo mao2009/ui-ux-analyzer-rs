@@ -12,6 +12,13 @@ pub enum ModelError {
     UnsupportedSchemaVersion(u32),
     #[error("screen {screen:?} has duplicate component id {component:?}")]
     DuplicateComponent { screen: String, component: String },
+    #[error("screen {screen:?} component {component:?} declares parent {parent:?} but is nested under {nested:?}")]
+    ConflictingParent {
+        screen: String,
+        component: String,
+        parent: String,
+        nested: String,
+    },
     #[error("screen {screen:?} component {component:?} references unknown parent {parent:?}")]
     UnknownParent {
         screen: String,
@@ -157,7 +164,7 @@ impl UiModel {
             }
             let mut flat = Vec::new();
             for component in std::mem::take(&mut screen.components) {
-                flatten(component, None, &mut flat);
+                flatten(component, None, &screen.screen_id, &mut flat)?;
             }
             for component in &flat {
                 if component.component_id.is_empty() {
@@ -207,16 +214,31 @@ impl UiModel {
     }
 }
 
-fn flatten(mut component: Component, parent: Option<&str>, out: &mut Vec<Component>) {
-    if component.parent_id.is_none() {
-        component.parent_id = parent.map(str::to_string);
+fn flatten(
+    mut component: Component,
+    parent: Option<&str>,
+    screen_id: &str,
+    out: &mut Vec<Component>,
+) -> Result<(), ModelError> {
+    match (&component.parent_id, parent) {
+        (Some(explicit), Some(nested)) if explicit != nested => {
+            return Err(ModelError::ConflictingParent {
+                screen: screen_id.to_string(),
+                component: component.component_id.clone(),
+                parent: explicit.clone(),
+                nested: nested.to_string(),
+            });
+        }
+        (None, Some(nested)) => component.parent_id = Some(nested.to_string()),
+        _ => {}
     }
     let children = std::mem::take(&mut component.children);
     let id = component.component_id.clone();
     out.push(component);
     for child in children {
-        flatten(child, Some(&id), out);
+        flatten(child, Some(&id), screen_id, out)?;
     }
+    Ok(())
 }
 
 impl Screen {
@@ -291,6 +313,21 @@ mod tests {
         assert!(matches!(
             model.normalize(),
             Err(ModelError::ParentCycle { .. })
+        ));
+    }
+
+    #[test]
+    fn conflicting_explicit_parent_is_rejected() {
+        let mut model = UiModel::parse_str(
+            r#"{"schema_version":1,"screens":[{"screen_id":"s1","screen_type":"list","components":[
+                {"component_id":"panel","component_type":"Panel","children":[
+                    {"component_id":"btn","component_type":"Button","parent_id":"other"}]},
+                {"component_id":"other","component_type":"Panel"}]}]}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            model.normalize(),
+            Err(ModelError::ConflictingParent { .. })
         ));
     }
 

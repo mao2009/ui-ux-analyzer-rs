@@ -43,7 +43,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "allowed_sizes": {"type": "array", "items": {"type": "number", "minimum": 0}},
+        "allowed_sizes": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}},
         "denied_families": {"type": "array", "items": {"type": "string"}}
       }
     },

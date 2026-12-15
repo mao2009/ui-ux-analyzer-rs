@@ -67,6 +67,11 @@ fn validate(schema: &Value, instance: &Value, root: &Value, path: &str) -> Resul
             return Err(format!("{path}: below minimum {minimum}"));
         }
     }
+    if let Some(minimum) = schema.get("exclusiveMinimum").and_then(Value::as_f64) {
+        if instance.as_f64().unwrap_or(f64::MIN) <= minimum {
+            return Err(format!("{path}: not greater than {minimum}"));
+        }
+    }
     if let Some(maximum) = schema.get("maximum").and_then(Value::as_f64) {
         if instance.as_f64().unwrap_or(f64::MAX) > maximum {
             return Err(format!("{path}: above maximum {maximum}"));

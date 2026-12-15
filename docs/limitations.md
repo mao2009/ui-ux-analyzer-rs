@@ -36,9 +36,11 @@ This document is the honest guarantee boundary of the MVP.
 - **Semantic text understanding.** Terminology checks are exact/contains
   matching on declared strings.
 - **All GUI frameworks.** Only the adapters listed in the contract are enabled.
-- **TOCTOU.** File checks reduce the risk (open-then-fstat), but an adversarial
-  concurrent writer with the same OS privileges is not fully defeated. A full
-  sandbox is out of scope.
+- **TOCTOU.** The reader rejects symlinked components, opens the file and
+  compares the opened handle's device/inode with the pre-open lstat result on
+  Unix. An adversarial concurrent writer with the same OS privileges is still
+  not fully defeated (parent directories can change), and a full sandbox is out
+  of scope.
 - **C#/Rust language semantics.** The WinForms reader is a line/statement
   scanner, not a C# compiler.
 

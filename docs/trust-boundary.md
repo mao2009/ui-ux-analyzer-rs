@@ -28,9 +28,9 @@ threat model includes a malicious checker change.
 
 - Exceptions are explicit, path-scoped contract entries and must include a
   reason. They never suppress UX-RS-012.
-- A baseline can hide known diagnostics, but strict mode counts suppressed
-  unresolved diagnostics and exits 2. A baseline never turns unresolved
-  analysis into a pass.
+- A baseline can hide known diagnostics, but suppressed unresolved
+  diagnostics are counted: non-strict exits 1 and strict exits 2. A baseline
+  never turns unresolved analysis into a clean (0) pass.
 
 ## strict mode
 

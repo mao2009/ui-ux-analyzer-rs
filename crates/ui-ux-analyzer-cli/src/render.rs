@@ -120,15 +120,16 @@ pub fn sarif(diagnostics: &[Diagnostic]) {
                 },
             });
             if let Some(file) = &diagnostic.source_file {
-                result["locations"] = json!([{
-                    "physicalLocation": {
-                        "artifactLocation": {"uri": file.replace('\\', "/")},
-                        "region": {
-                            "startLine": diagnostic.line.unwrap_or(1),
-                            "startColumn": diagnostic.column.unwrap_or(1),
-                        },
-                    }
-                }]);
+                let mut physical = json!({
+                    "artifactLocation": {"uri": file.replace('\\', "/")},
+                });
+                if let Some(line) = diagnostic.line {
+                    physical["region"] = json!({
+                        "startLine": line,
+                        "startColumn": diagnostic.column.unwrap_or(1),
+                    });
+                }
+                result["locations"] = json!([{"physicalLocation": physical}]);
             }
             result
         })

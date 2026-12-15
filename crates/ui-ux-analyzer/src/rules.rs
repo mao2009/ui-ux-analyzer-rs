@@ -61,6 +61,27 @@ pub fn evaluate(
     diagnostics
 }
 
+fn is_interactive_type(component_type: &str) -> bool {
+    let lower = component_type.to_ascii_lowercase();
+    [
+        "button",
+        "textbox",
+        "checkbox",
+        "combobox",
+        "radio",
+        "menuitem",
+        "linklabel",
+        "listbox",
+        "treeview",
+        "datagridview",
+        "tabcontrol",
+        "maskedtextbox",
+        "richtextbox",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 fn sorted_screens(screens: &[Screen]) -> Vec<Screen> {
     let mut screens = screens.to_vec();
     screens.sort_by(|a, b| a.screen_id.cmp(&b.screen_id));
@@ -182,6 +203,9 @@ fn tokens(contract: &Contract, screen: &Screen, component: &Component, out: &mut
             ("font_family", component.font_family.as_deref()),
         ] {
             if let Some(value) = value {
+                if contract.tokens.resolve(value).is_ok() {
+                    continue;
+                }
                 out.push(
                     location(
                         Diagnostic::new(
@@ -198,6 +222,23 @@ fn tokens(contract: &Contract, screen: &Screen, component: &Component, out: &mut
                     .actual(value),
                 );
             }
+        }
+        if let Some(size) = component.font_size {
+            out.push(
+                location(
+                    Diagnostic::new(
+                        "UX-RS-002",
+                        contract.severity_for("UX-RS-002"),
+                        "raw font_size value is forbidden; use a design token",
+                        Precision::Exact,
+                    ),
+                    screen,
+                    component,
+                )
+                .contract_ref("tokens.forbid_raw_values")
+                .expect("a design token")
+                .actual(&size.to_string()),
+            );
         }
     }
 }
@@ -354,6 +395,15 @@ fn accessible_name(
     out: &mut Vec<Diagnostic>,
 ) {
     let Some(role) = component.role.as_deref() else {
+        if is_interactive_type(&component.component_type) {
+            out.push(unresolved_diagnostic(
+                contract,
+                screen,
+                component,
+                "role is not declared for an interactive component; accessibility cannot be checked",
+                "accessibility.roles_requiring_name",
+            ));
+        }
         return;
     };
     let missing_name = contract
@@ -593,22 +643,39 @@ fn action_rules(contract: &Contract, screen: &Screen, out: &mut Vec<Diagnostic>)
     if !rules.action_order.is_empty() {
         let mut indexed = Vec::new();
         let mut missing = Vec::new();
+        let mut ambiguous = Vec::new();
         for action in &rules.action_order {
-            match screen
+            let matches: Vec<&Component> = screen
                 .components
                 .iter()
-                .find(|component| component.action.as_deref() == Some(action.as_str()))
-            {
-                Some(component) => match component.tab_index {
+                .filter(|component| component.action.as_deref() == Some(action.as_str()))
+                .collect();
+            match matches.as_slice() {
+                [component] => match component.tab_index {
                     Some(index) => {
                         indexed.push((index, action.clone(), component.component_id.clone()))
                     }
                     None => missing.push(action.clone()),
                 },
-                None => missing.push(action.clone()),
+                [] => missing.push(action.clone()),
+                _ => ambiguous.push(action.clone()),
             }
         }
-        if !missing.is_empty() {
+        if !ambiguous.is_empty() {
+            out.push(
+                Diagnostic::new(
+                    "UX-RS-012",
+                    contract.severity_for("UX-RS-012"),
+                    format!(
+                        "action order cannot be verified; multiple components for {ambiguous:?}"
+                    ),
+                    Precision::Unresolved,
+                )
+                .screen(&screen.screen_id)
+                .location(screen.source_file.as_deref(), None, None)
+                .contract_ref(&format!("screen_types.{}.action_order", screen.screen_type)),
+            );
+        } else if !missing.is_empty() {
             out.push(
                 Diagnostic::new(
                     "UX-RS-012",
@@ -709,15 +776,38 @@ fn destructive(
                 .any(|item| item == action)
         })
         .unwrap_or(false);
-    if action_is_destructive && component.destructive_action.is_none() {
-        out.push(unresolved_diagnostic(
-            contract,
-            screen,
-            component,
-            "destructive_action is not declared for a destructive action",
-            "destructive.actions",
-        ));
-        return;
+    if action_is_destructive {
+        match component.destructive_action {
+            None => {
+                out.push(unresolved_diagnostic(
+                    contract,
+                    screen,
+                    component,
+                    "destructive_action is not declared for a destructive action",
+                    "destructive.actions",
+                ));
+                return;
+            }
+            Some(false) => {
+                out.push(
+                    location(
+                        Diagnostic::new(
+                            "UX-RS-009",
+                            contract.severity_for("UX-RS-009"),
+                            "a contract-destructive action is declared as non-destructive",
+                            Precision::Exact,
+                        ),
+                        screen,
+                        component,
+                    )
+                    .contract_ref("destructive.actions")
+                    .expect("destructive_action = true")
+                    .actual("destructive_action = false"),
+                );
+                return;
+            }
+            Some(true) => {}
+        }
     }
     if component.destructive_action != Some(true) {
         return;
@@ -765,21 +855,13 @@ fn destructive(
             .expect("confirmation.declared = true")
             .actual("declared = false"),
         ),
-        Some(confirmation) if confirmation.evidence.is_none() => out.push(
-            location(
-                Diagnostic::new(
-                    "UX-RS-009",
-                    contract.severity_for("UX-RS-009"),
-                    "confirmation is declared without evidence",
-                    Precision::Exact,
-                ),
-                screen,
-                component,
-            )
-            .contract_ref("destructive.require_confirmation")
-            .expect("confirmation.evidence")
-            .actual("missing"),
-        ),
+        Some(confirmation) if confirmation.evidence.is_none() => out.push(unresolved_diagnostic(
+            contract,
+            screen,
+            component,
+            "confirmation is declared without evidence",
+            "destructive.require_confirmation",
+        )),
         Some(_) => {}
     }
 }
@@ -944,6 +1026,9 @@ fn cross_screen(contract: &Contract, screens: &[Screen], out: &mut Vec<Diagnosti
                 }
             }
         }
+        if !contract.terminology.require_consistent_labels {
+            continue;
+        }
         let mut labels: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
         for screen in &group {
             for component in &screen.components {
@@ -1026,5 +1111,126 @@ mod tests {
     fn contrast_bounds() {
         assert!(((contrast_ratio((0, 0, 0), (255, 255, 255)) - 21.0).abs() < 1e-6));
         assert!(((contrast_ratio((255, 255, 255), (255, 255, 255)) - 1.0).abs() < 1e-6));
+    }
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+    use crate::model::{Component, Provenance, Screen};
+    use ui_ux_contract::Contract;
+
+    fn contract(extra: &str) -> Contract {
+        let text = format!(
+            r#"{{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"]{extra}}}"#
+        );
+        Contract::parse_str(&text).unwrap()
+    }
+
+    fn screen(screen_id: &str, screen_type: &str, components: Vec<Component>) -> Screen {
+        Screen {
+            screen_id: screen_id.into(),
+            screen_type: screen_type.into(),
+            source_file: None,
+            components,
+        }
+    }
+
+    fn component(id: &str, ty: &str) -> Component {
+        Component {
+            component_id: id.into(),
+            component_type: ty.into(),
+            provenance: Provenance::DeclaredModel,
+            ..Component::default()
+        }
+    }
+
+    #[test]
+    fn destructive_action_false_does_not_bypass_ux_rs_009() {
+        let contract =
+            contract(r#","destructive":{"actions":["delete"],"require_confirmation":true}"#);
+        let mut delete = component("btnDelete", "Button");
+        delete.action = Some("delete".into());
+        delete.destructive_action = Some(false);
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![delete])], &[]);
+        assert!(diagnostics.iter().any(|item| item.rule_id == "UX-RS-009"));
+    }
+
+    #[test]
+    fn consistent_label_check_respects_the_contract_flag() {
+        for (flag, expected) in [(false, false), (true, true)] {
+            let contract = contract(&format!(
+                r#","terminology":{{"require_consistent_labels":{flag}}}"#
+            ));
+            let mut first = component("a", "Button");
+            first.action = Some("search".into());
+            first.visible_text = Some("検索".into());
+            let mut second = component("b", "Button");
+            second.action = Some("search".into());
+            second.visible_text = Some("探す".into());
+            let diagnostics = evaluate(
+                &contract,
+                &[
+                    screen("ScreenA", "list", vec![first]),
+                    screen("ScreenB", "list", vec![second]),
+                ],
+                &[],
+            );
+            assert_eq!(
+                diagnostics.iter().any(|item| item.rule_id == "UX-RS-011"),
+                expected,
+                "flag={flag}"
+            );
+        }
+    }
+
+    #[test]
+    fn raw_value_rule_accepts_resolved_token_references() {
+        let contract = contract(
+            r#","tokens":{"spacing":{"sm":{"value":"8"}},"forbid_raw_values":true},"spacing":{"allowed":["8"]}"#,
+        );
+        let mut spaced = component("panel", "Panel");
+        spaced.spacing = Some("spacing:sm".into());
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![spaced])], &[]);
+        assert!(!diagnostics.iter().any(|item| item.rule_id == "UX-RS-002"));
+
+        let mut raw = component("panel2", "Panel");
+        raw.font_size = Some(12.0);
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![raw])], &[]);
+        assert!(diagnostics.iter().any(|item| item.rule_id == "UX-RS-002"));
+    }
+
+    #[test]
+    fn missing_role_on_interactive_component_is_unresolved() {
+        let contract = contract(r#","accessibility":{"roles_requiring_name":["button"]}"#);
+        let diagnostics = evaluate(
+            &contract,
+            &[screen("S", "list", vec![component("btn", "Button")])],
+            &[],
+        );
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.rule_id == "UX-RS-012" && item.precision == Precision::Unresolved));
+    }
+
+    #[test]
+    fn ambiguous_action_order_is_unresolved() {
+        let contract = contract(
+            r#","terminology":{"actions":[{"action":"search","label":"検索"}]},"screen_types":{"list":{"action_order":["search"]}}"#,
+        );
+        let mut first = component("a", "Button");
+        first.action = Some("search".into());
+        first.tab_index = Some(1);
+        let mut second = component("b", "Button");
+        second.action = Some("search".into());
+        second.tab_index = Some(2);
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![first, second])], &[]);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|item| item.rule_id == "UX-RS-012"
+                    && item.message.contains("multiple components")),
+            "{diagnostics:#?}"
+        );
     }
 }

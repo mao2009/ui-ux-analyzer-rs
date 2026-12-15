@@ -231,3 +231,41 @@ fn extract_outputs_a_ui_model() {
     assert_eq!(value["schema_version"], 1);
     assert!(!value["screens"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn zero_matched_files_is_not_a_clean_result() {
+    let dir = tempdir("zero-files");
+    let path = dir.join("contract.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version":1,"include":["empty/**/*.ui.json"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    let output = run(&[
+        "check",
+        "--contract",
+        path.to_str().unwrap(),
+        "--root",
+        ".",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(code(&output), 1);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["rule_id"] == "UX-RS-012"
+            && item["message"]
+                .as_str()
+                .unwrap()
+                .contains("no files matched")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn unsupported_output_formats_are_explicit_errors() {
+    assert_eq!(code(&run(&["rules", "--format", "sarif"])), 2);
+    assert_eq!(code(&run(&["extract", "--format", "human"])), 2);
+}

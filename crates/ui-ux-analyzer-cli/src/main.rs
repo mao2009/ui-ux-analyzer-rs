@@ -248,7 +248,7 @@ fn cmd_check(contract_path: &Path, root: &Path, format: Format, strict: bool) ->
     {
         return Ok(2);
     }
-    if result.diagnostics.is_empty() {
+    if result.diagnostics.is_empty() && baseline_outcome.suppressed_unresolved == 0 {
         Ok(0)
     } else {
         Ok(1)
@@ -287,7 +287,10 @@ fn cmd_rules(format: Format) -> CliResult {
                 .collect();
             println!("{}", serde_json::to_string_pretty(&rules).unwrap());
         }
-        _ => {
+        Format::Sarif => {
+            return Err((2, "rules does not support SARIF".into()));
+        }
+        Format::Human => {
             for rule in diagnostic::RULES {
                 println!("{}  {}", rule.id, rule.title);
             }
@@ -302,11 +305,11 @@ fn cmd_extract(contract_path: &Path, root: &Path, format: Format) -> CliResult {
     let issues = extraction.issues.clone();
     let model = model_from_screens(extraction.screens);
     match format {
-        Format::Json | Format::Human => {
+        Format::Json => {
             println!("{}", serde_json::to_string_pretty(&model).unwrap());
         }
-        Format::Sarif => {
-            return Err((2, "extract does not support SARIF".into()));
+        Format::Human | Format::Sarif => {
+            return Err((2, "extract only supports --format json".into()));
         }
     }
     for issue in &issues {

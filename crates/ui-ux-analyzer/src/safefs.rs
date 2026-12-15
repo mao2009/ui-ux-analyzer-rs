@@ -31,6 +31,10 @@ pub enum FsError {
     Binary(String),
     #[error("too many files under the analysis root (limit {0})")]
     TooManyFiles(usize),
+    #[error("directory tree is deeper than the supported limit: {0}")]
+    TooDeep(String),
+    #[error("file changed while it was being opened: {0}")]
+    Changed(String),
 }
 
 fn display(path: &Path) -> String {
@@ -69,6 +73,7 @@ pub fn read_text(root: &Path, relative: &Path, max_bytes: u64) -> Result<String,
     if components.is_empty() {
         return Err(FsError::NotRegularFile(display(relative)));
     }
+    let mut final_lstat = None;
     for (index, part) in components.iter().enumerate() {
         current.push(part);
         let metadata = fs::symlink_metadata(&current).map_err(|error| FsError::Io {
@@ -81,8 +86,11 @@ pub fn read_text(root: &Path, relative: &Path, max_bytes: u64) -> Result<String,
         if index + 1 < components.len() && !metadata.is_dir() {
             return Err(FsError::NotRegularFile(display(&current)));
         }
-        if index + 1 == components.len() && !metadata.is_file() {
-            return Err(FsError::NotRegularFile(display(&current)));
+        if index + 1 == components.len() {
+            if !metadata.is_file() {
+                return Err(FsError::NotRegularFile(display(&current)));
+            }
+            final_lstat = Some(metadata);
         }
     }
     let mut file = fs::File::open(&current).map_err(|error| FsError::Io {
@@ -96,6 +104,17 @@ pub fn read_text(root: &Path, relative: &Path, max_bytes: u64) -> Result<String,
     })?;
     if !metadata.is_file() {
         return Err(FsError::NotRegularFile(display(&current)));
+    }
+    // The path was checked with lstat before opening. Compare the opened
+    // handle with that check so a swap to a symlink/other file is detected.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Some(before) = &final_lstat {
+            if before.dev() != metadata.dev() || before.ino() != metadata.ino() {
+                return Err(FsError::Changed(display(&current)));
+            }
+        }
     }
     if metadata.len() > max_bytes {
         return Err(FsError::TooLarge {
@@ -146,7 +165,7 @@ pub fn collect_files(
     let mut stack = vec![(root.clone(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
         if depth > MAX_DEPTH {
-            continue;
+            return Err(FsError::TooDeep(display(&dir)));
         }
         let entries = fs::read_dir(&dir).map_err(|error| FsError::Io {
             path: display(&dir),

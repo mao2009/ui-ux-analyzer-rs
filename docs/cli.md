@@ -10,8 +10,8 @@ Binary: `ui-ux-analyzer` (`cargo run -p ui-ux-analyzer-cli -- ...`).
 | `validate-contract [--contract PATH]` | Load and validate a contract (strict loader). |
 | `check [--contract PATH] [--root DIR] [--format human\|json\|sarif] [--strict]` | Analyze sources/models. |
 | `explain RULE_ID` | Rule summary, guarantee and remediation. |
-| `rules [--format human\|json]` | List implemented rules. |
-| `extract [--contract PATH] [--root DIR] [--format json]` | Emit the common UI model from sources. |
+| `rules [--format human\|json]` | List implemented rules (SARIF is rejected). |
+| `extract [--contract PATH] [--root DIR] [--format json]` | Emit the common UI model from sources (only JSON is supported). |
 | `diff-contract --trusted PATH --candidate PATH [--format human\|json\|sarif]` | Detect contract weakening (UX-RS-013). |
 
 `--root` defaults to the current directory. `--contract` defaults to
@@ -26,7 +26,9 @@ Binary: `ui-ux-analyzer` (`cargo run -p ui-ux-analyzer-cli -- ...`).
 | 2 | Contract/input error, unsafe/unreadable file, or strict unresolved analysis |
 
 `check --strict` returns 2 when any UX-RS-012 unresolved diagnostic exists,
-including one suppressed by a baseline.
+including one suppressed by a baseline. A baseline that suppresses an
+unresolved diagnostic still yields exit 1 in non-strict mode. If the contract
+matches no files, `check` reports UX-RS-012 instead of returning 0.
 
 ## stdout / stderr
 
@@ -58,4 +60,5 @@ Each diagnostic contains `rule_id`, `severity`, `message`, optional `screen_id`,
 ## SARIF
 
 SARIF 2.1.0 with one run, rule descriptors for every implemented rule and
-results that mirror the JSON diagnostics (same rule IDs and messages).
+results that mirror the JSON diagnostics (same rule IDs and messages). A SARIF
+region is emitted only when a line is known; no line/column is fabricated.

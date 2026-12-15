@@ -95,6 +95,34 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
             ));
         }
     }
+    for (kind, before) in trusted.tokens.kinds() {
+        let after = match kind {
+            "color" => &candidate.tokens.color,
+            "spacing" => &candidate.tokens.spacing,
+            _ => &candidate.tokens.font,
+        };
+        for (id, token) in before {
+            match after.get(id) {
+                None => out.push(Weakening::new(
+                    "token_removed",
+                    format!("tokens.{kind}.{id}"),
+                    &token.value,
+                    "missing",
+                    "a design token was removed",
+                )),
+                Some(candidate_token) if candidate_token.value != token.value => {
+                    out.push(Weakening::new(
+                        "token_value_changed",
+                        format!("tokens.{kind}.{id}"),
+                        &token.value,
+                        &candidate_token.value,
+                        "a design token value changed",
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+    }
     if trusted.tokens.forbid_raw_values && !candidate.tokens.forbid_raw_values {
         out.push(Weakening::new(
             "raw_values_allowed",
@@ -185,6 +213,33 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                 "missing",
                 "a required component was removed",
             ));
+        } else if let Some(after) = candidate
+            .components
+            .require
+            .iter()
+            .find(|item| item.component == required.component)
+        {
+            let before_scope: BTreeSet<&str> =
+                required.screen_types.iter().map(String::as_str).collect();
+            let after_scope: BTreeSet<&str> =
+                after.screen_types.iter().map(String::as_str).collect();
+            if after_scope != before_scope
+                && (before_scope.is_empty()
+                    || (after_scope.len() < before_scope.len()
+                        && after_scope.is_subset(&before_scope)))
+            {
+                out.push(Weakening::new(
+                    "required_component_scope_narrowed",
+                    "components.require[].screen_types",
+                    if before_scope.is_empty() {
+                        "all screens".to_string()
+                    } else {
+                        before_scope.iter().cloned().collect::<Vec<_>>().join(", ")
+                    },
+                    after_scope.iter().cloned().collect::<Vec<_>>().join(", "),
+                    "a required component now applies to fewer screens",
+                ));
+            }
         }
     }
     for term in &trusted.terminology.deny_terms {
@@ -239,14 +294,38 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                 "missing",
                 "an action definition was removed",
             )),
-            Some(after) if after.label != action.label => out.push(Weakening::new(
-                "action_label_changed",
-                format!("terminology.actions.{}", action.action),
-                &action.label,
-                &after.label,
-                "an action label was changed",
-            )),
-            Some(_) => {}
+            Some(after) => {
+                if after.label != action.label {
+                    out.push(Weakening::new(
+                        "action_label_changed",
+                        format!("terminology.actions.{}", action.action),
+                        &action.label,
+                        &after.label,
+                        "an action label was changed",
+                    ));
+                }
+                let before_scope: BTreeSet<&str> =
+                    action.screen_types.iter().map(String::as_str).collect();
+                let after_scope: BTreeSet<&str> =
+                    after.screen_types.iter().map(String::as_str).collect();
+                if after_scope != before_scope
+                    && (before_scope.is_empty()
+                        || (after_scope.len() < before_scope.len()
+                            && after_scope.is_subset(&before_scope)))
+                {
+                    out.push(Weakening::new(
+                        "action_scope_narrowed",
+                        format!("terminology.actions.{}.screen_types", action.action),
+                        if before_scope.is_empty() {
+                            "all screens".to_string()
+                        } else {
+                            before_scope.iter().cloned().collect::<Vec<_>>().join(", ")
+                        },
+                        after_scope.iter().cloned().collect::<Vec<_>>().join(", "),
+                        "an action label is now required on fewer screens",
+                    ));
+                }
+            }
         }
     }
     if trusted.terminology.require_consistent_labels
@@ -350,6 +429,38 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                 "a screen mapping was removed",
             ));
         }
+    }
+    let before_order: Vec<String> = trusted
+        .screen_type_map
+        .iter()
+        .map(|item| format!("{} -> {}", item.glob, item.screen_type))
+        .collect();
+    let after_order: Vec<String> = candidate
+        .screen_type_map
+        .iter()
+        .map(|item| format!("{} -> {}", item.glob, item.screen_type))
+        .collect();
+    for item in &after_order {
+        if !before_order.contains(item) {
+            out.push(Weakening::new(
+                "screen_mapping_added",
+                "screen_type_map",
+                "absent",
+                item,
+                "a screen mapping was added and can shadow an existing mapping",
+            ));
+        }
+    }
+    let before_set: BTreeSet<&String> = before_order.iter().collect();
+    let after_set: BTreeSet<&String> = after_order.iter().collect();
+    if before_set == after_set && before_order != after_order {
+        out.push(Weakening::new(
+            "screen_mapping_reordered",
+            "screen_type_map",
+            before_order.join(", "),
+            after_order.join(", "),
+            "screen mappings were reordered; the first match wins",
+        ));
     }
     for role in &trusted.accessibility.roles_requiring_name {
         if !candidate.accessibility.roles_requiring_name.contains(role) {
@@ -476,6 +587,15 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                 "a protected path was removed",
             ));
         }
+    }
+    if trusted.baseline.is_some() && trusted.baseline != candidate.baseline {
+        out.push(Weakening::new(
+            "baseline_changed",
+            "baseline",
+            trusted.baseline.clone().unwrap_or_default(),
+            candidate.baseline.clone().unwrap_or_default(),
+            "the baseline file changed; it may hide more diagnostics",
+        ));
     }
     if trusted.baseline.is_none() && candidate.baseline.is_some() {
         out.push(Weakening::new(

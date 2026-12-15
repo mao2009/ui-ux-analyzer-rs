@@ -369,11 +369,11 @@ impl Contract {
         }
         for (field, patterns) in [("include", &self.include), ("exclude", &self.exclude)] {
             for pattern in patterns {
-                validate_glob(field, pattern)?;
+                validate_path_glob(field, pattern)?;
             }
         }
         for exception in &self.exceptions {
-            validate_glob("exceptions[].glob", &exception.glob)?;
+            validate_path_glob("exceptions[].glob", &exception.glob)?;
             if !KNOWN_RULE_IDS.contains(&exception.rule.as_str()) {
                 return Err(ContractError::UnknownReference {
                     id: exception.rule.clone(),
@@ -388,7 +388,7 @@ impl Contract {
             }
         }
         for path in &self.protected_paths {
-            validate_glob("protected_paths", path)?;
+            validate_path_glob("protected_paths", path)?;
         }
         for rule in self.severity.keys() {
             if !KNOWN_RULE_IDS.contains(&rule.as_str()) {
@@ -503,7 +503,7 @@ impl Contract {
             }
         }
         for mapping in &self.screen_type_map {
-            validate_glob("screen_type_map[].glob", &mapping.glob)?;
+            validate_path_glob("screen_type_map[].glob", &mapping.glob)?;
             self.require_screen_type(&mapping.screen_type, "screen_type_map[].screen_type")?;
         }
         for required in &self.components.require {
@@ -569,6 +569,22 @@ impl Contract {
             })
             .map(|mapping| mapping.screen_type.as_str())
     }
+}
+
+/// Path globs must be relative and must not escape the analysis root.
+fn validate_path_glob(field: &str, pattern: &str) -> Result<(), ContractError> {
+    validate_glob(field, pattern)?;
+    let escapes = pattern.starts_with('/')
+        || pattern.starts_with('\\')
+        || pattern.split(['/', '\\']).any(|part| part == "..");
+    if escapes {
+        return Err(ContractError::InvalidGlob {
+            field: field.to_string(),
+            pattern: pattern.to_string(),
+            reason: "path globs must be relative and must not contain '..'".into(),
+        });
+    }
+    Ok(())
 }
 
 fn validate_glob(field: &str, pattern: &str) -> Result<(), ContractError> {

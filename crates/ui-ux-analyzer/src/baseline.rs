@@ -36,15 +36,17 @@ pub struct BaselineEntry {
 
 impl BaselineEntry {
     fn matches(&self, diagnostic: &Diagnostic) -> bool {
-        self.rule_id == diagnostic.rule_id
-            && self.screen_id == diagnostic.screen_id
-            && self.component_id == diagnostic.component_id
-            && self.source_file == diagnostic.source_file
-            && self
-                .message
+        fn wildcard(expected: &Option<String>, actual: &Option<String>) -> bool {
+            expected
                 .as_ref()
-                .map(|message| message == &diagnostic.message)
+                .map(|value| actual.as_deref() == Some(value.as_str()))
                 .unwrap_or(true)
+        }
+        self.rule_id == diagnostic.rule_id
+            && wildcard(&self.screen_id, &diagnostic.screen_id)
+            && wildcard(&self.component_id, &diagnostic.component_id)
+            && wildcard(&self.source_file, &diagnostic.source_file)
+            && wildcard(&self.message, &Some(diagnostic.message.clone()))
     }
 }
 
@@ -138,6 +140,28 @@ mod tests {
             &mut diagnostics,
         );
         assert_eq!(outcome.suppressed_unresolved, 1);
+    }
+
+    #[test]
+    fn omitted_fields_match_any_value() {
+        let mut diagnostics =
+            vec![
+                Diagnostic::new("UX-RS-001", Severity::Error, "bad", Precision::Exact)
+                    .screen("s1")
+                    .component("c1"),
+            ];
+        let outcome = apply(
+            &baseline(vec![BaselineEntry {
+                rule_id: "UX-RS-001".into(),
+                screen_id: None,
+                component_id: None,
+                source_file: None,
+                message: None,
+                reason: None,
+            }]),
+            &mut diagnostics,
+        );
+        assert_eq!(outcome.suppressed, 1);
     }
 
     #[test]

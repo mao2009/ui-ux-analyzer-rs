@@ -5,7 +5,7 @@
 //! resources. Anything it cannot determine is recorded as unresolved instead
 //! of being guessed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ui_ux_contract::Contract;
@@ -38,7 +38,7 @@ struct Statement {
 pub fn parse_designer(text: &str, file: &str, contract: &Contract) -> Extraction {
     let stripped = strip_comments(text);
     let mut issues = Vec::new();
-    let body = match initialize_component_body(&stripped) {
+    let (body, body_offset) = match initialize_component_body(&stripped) {
         Some(body) => body,
         None => {
             return Extraction {
@@ -55,7 +55,8 @@ pub fn parse_designer(text: &str, file: &str, contract: &Contract) -> Extraction
             };
         }
     };
-    let statements = split_statements(body);
+    let (base_line, base_column) = line_col_at(&stripped, body_offset);
+    let statements = split_statements(body, base_line, base_column);
 
     // Form-level Name/Text are resolved before components so screen_id is stable.
     let mut form_name: Option<String> = None;
@@ -91,10 +92,33 @@ pub fn parse_designer(text: &str, file: &str, contract: &Contract) -> Extraction
 
     let mut components: BTreeMap<String, Component> = BTreeMap::new();
     let mut parents: BTreeMap<String, String> = BTreeMap::new();
+    let mut referenced: BTreeSet<String> = BTreeSet::new();
+    for statement in &statements {
+        if let Some((id, _, _)) = assignment(&statement.text) {
+            if !id.is_empty() {
+                referenced.insert(id);
+            }
+        }
+        if let Some((parent, child)) = controls_add(&statement.text) {
+            referenced.insert(child);
+            if let Some(parent) = parent {
+                referenced.insert(parent);
+            }
+        }
+        if let Some((parent, children)) = controls_add_range(&statement.text) {
+            if let Some(parent) = parent {
+                referenced.insert(parent);
+            }
+            referenced.extend(children);
+        }
+    }
 
     // Pass 1: creation statements.
     for statement in &statements {
         if let Some((id, ty)) = creation(&statement.text) {
+            if !referenced.contains(&id) && !is_plausible_component_type(&ty) {
+                continue;
+            }
             let component = Component {
                 component_id: id.clone(),
                 component_type: ty.clone(),
@@ -116,6 +140,12 @@ pub fn parse_designer(text: &str, file: &str, contract: &Contract) -> Extraction
         let text = &statement.text;
         if let Some((parent, child)) = controls_add(text) {
             parents.insert(child, parent.unwrap_or_else(|| screen_id.clone()));
+            continue;
+        }
+        if let Some((parent, children)) = controls_add_range(text) {
+            for child in children {
+                parents.insert(child, parent.clone().unwrap_or_else(|| screen_id.clone()));
+            }
             continue;
         }
         if text.starts_with("resources.ApplyResources(") {
@@ -218,27 +248,60 @@ pub fn parse_designer(text: &str, file: &str, contract: &Contract) -> Extraction
         }
     }
 
-    // Infer actions from identifiers using the contract's action vocabulary.
+    // Infer actions from identifier words using the contract's action
+    // vocabulary. A mismatch between the identifier and the declared label is
+    // recorded as unresolved instead of being silently trusted.
     let mut ids: Vec<String> = components.keys().cloned().collect();
     ids.sort();
     for id in ids {
-        let action = infer_action(&id, contract);
-        let Some(action) = action else { continue };
+        let Some(component) = components.get(&id) else {
+            continue;
+        };
+        let matches = matching_actions(component, contract);
+        let action = match matches.as_slice() {
+            [] => continue,
+            [action] => action.clone(),
+            many => {
+                let component = components.get_mut(&id).unwrap();
+                push_unresolved(
+                    component,
+                    "action",
+                    &format!("ambiguous action from identifier: {many:?}"),
+                );
+                continue;
+            }
+        };
+        let expected_label = contract
+            .terminology
+            .actions
+            .iter()
+            .find(|item| item.action == action)
+            .map(|item| item.label.clone());
+        let label_matches = match (&component.visible_text, &expected_label) {
+            (Some(text), Some(label)) => text.trim() == label,
+            _ => false,
+        };
         let destructive = contract
             .destructive
             .actions
             .iter()
             .any(|item| item == &action);
-        if let Some(component) = components.get_mut(&id) {
-            component.action = Some(action.clone());
-            if destructive {
-                component.destructive_action = Some(true);
-                push_unresolved(
-                    component,
-                    "confirmation",
-                    "destructive action inferred from the identifier; event-handler body is not analyzed",
-                );
-            }
+        let component = components.get_mut(&id).unwrap();
+        component.action = Some(action.clone());
+        if !label_matches {
+            push_unresolved(
+                component,
+                "action",
+                "action inferred from the identifier; visible text does not match the contract label",
+            );
+        }
+        if destructive {
+            component.destructive_action = Some(true);
+            push_unresolved(
+                component,
+                "confirmation",
+                "destructive action inferred from the identifier; event-handler body is not analyzed",
+            );
         }
     }
 
@@ -314,14 +377,85 @@ fn role_for(component_type: &str) -> Option<&'static str> {
     })
 }
 
-fn infer_action(id: &str, contract: &Contract) -> Option<String> {
-    let lower = id.to_lowercase();
+fn camel_words(id: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut previous_lower = false;
+    for c in id.chars() {
+        if !(c.is_alphanumeric() || c == '_') {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            previous_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && previous_lower && !current.is_empty() {
+            words.push(std::mem::take(&mut current));
+        }
+        previous_lower = c.is_lowercase() || c.is_ascii_digit();
+        current.push(c.to_ascii_lowercase());
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
+}
+
+fn matching_actions(component: &Component, contract: &Contract) -> Vec<String> {
+    let words = camel_words(&component.component_id);
     contract
         .terminology
         .actions
         .iter()
+        .filter(|action| {
+            let action = action.action.to_lowercase();
+            words.contains(&action)
+        })
         .map(|action| action.action.clone())
-        .find(|action| lower.contains(&action.to_lowercase()))
+        .collect()
+}
+
+fn is_plausible_component_type(ty: &str) -> bool {
+    [
+        "Button",
+        "Label",
+        "TextBox",
+        "MaskedTextBox",
+        "RichTextBox",
+        "CheckBox",
+        "RadioButton",
+        "ComboBox",
+        "ListBox",
+        "CheckedListBox",
+        "DataGridView",
+        "TreeView",
+        "TabControl",
+        "TabPage",
+        "Panel",
+        "GroupBox",
+        "FlowLayoutPanel",
+        "TableLayoutPanel",
+        "SplitContainer",
+        "PictureBox",
+        "ProgressBar",
+        "MenuStrip",
+        "ToolStrip",
+        "ToolStripMenuItem",
+        "MenuItem",
+        "StatusStrip",
+        "ContextMenuStrip",
+        "Timer",
+        "ErrorProvider",
+        "ToolTip",
+        "ImageList",
+        "BindingSource",
+        "NumericUpDown",
+        "DateTimePicker",
+        "LinkLabel",
+        "PropertyGrid",
+        "WebBrowser",
+    ]
+    .contains(&ty)
 }
 
 fn controls_add(text: &str) -> Option<(Option<String>, String)> {
@@ -339,6 +473,36 @@ fn controls_add(text: &str) -> Option<(Option<String>, String)> {
         return None;
     }
     Some((Some(parent.to_string()), child.to_string()))
+}
+
+fn controls_add_range(text: &str) -> Option<(Option<String>, Vec<String>)> {
+    let rest = text.strip_prefix("this.")?;
+    let tail = if let Some(tail) = rest.strip_prefix("Controls.AddRange(") {
+        tail
+    } else {
+        let (parent, tail) = rest.split_once(".Controls.AddRange(")?;
+        if parent.is_empty() {
+            return None;
+        }
+        return Some((Some(parent.to_string()), this_ids(tail)));
+    };
+    Some((None, this_ids(tail)))
+}
+
+fn this_ids(text: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut rest = text;
+    while let Some(position) = rest.find("this.") {
+        let after = &rest[position + "this.".len()..];
+        let end = after
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        if end > 0 {
+            ids.push(after[..end].to_string());
+        }
+        rest = &after[end..];
+    }
+    ids
 }
 
 fn first_this_reference(text: &str) -> Option<String> {
@@ -726,31 +890,67 @@ fn strip_comments(text: &str) -> String {
     out
 }
 
-fn initialize_component_body(text: &str) -> Option<&str> {
+fn initialize_component_body(text: &str) -> Option<(&str, usize)> {
     let start = text.find("InitializeComponent")?;
     let open = text[start..].find('{')? + start;
     let mut depth = 0usize;
+    let mut state = 0u8; // 0 normal, 1 string, 2 verbatim, 3 char
+    let mut escape = false;
     for (offset, c) in text[open..].char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&text[open + 1..open + offset]);
+        if state == 0 {
+            match c {
+                '"' => state = 1,
+                '\'' => state = 3,
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some((&text[open + 1..open + offset], open + 1));
+                    }
                 }
+                _ => {}
             }
-            _ => {}
+        } else if state == 1 || state == 3 {
+            if escape {
+                escape = false;
+            } else if c == '\\' {
+                escape = true;
+            } else if (state == 1 && c == '"') || (state == 3 && c == '\'') {
+                state = 0;
+            }
+        }
+        // Verbatim strings are normalized away by strip_comments only for
+        // comment state; @"..." keeps its quotes here. Handle it simply:
+        if state == 2 && c == '"' {
+            state = 0;
         }
     }
     None
 }
 
-fn split_statements(body: &str) -> Vec<Statement> {
+fn line_col_at(text: &str, offset: usize) -> (u32, u32) {
+    let mut line = 1u32;
+    let mut column = 1u32;
+    for (index, c) in text.char_indices() {
+        if index >= offset {
+            break;
+        }
+        if c == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    (line, column)
+}
+
+fn split_statements(body: &str, start_line: u32, start_column: u32) -> Vec<Statement> {
     let mut statements = Vec::new();
     let mut current = String::new();
     let mut depth = 0i32;
-    let mut line = 1u32;
-    let mut column = 1u32;
+    let mut line = start_line;
+    let mut column = start_column;
     let mut start: Option<(u32, u32)> = None;
     let mut state = 0u8; // 0 normal, 1 string, 2 verbatim, 3 char
     let mut escape = false;
@@ -815,7 +1015,7 @@ mod tests {
               "schema_version": 1,
               "include": ["**/*.Designer.cs"],
               "frameworks": ["winforms"],
-              "terminology": {"actions": [{"action":"delete","label":"削除"}]},
+              "terminology": {"actions": [{"action":"delete","label":"削除"},{"action":"search","label":"検索"},{"action":"add","label":"新規"},{"action":"edit","label":"編集"},{"action":"refresh","label":"更新"}]},
               "screen_types": {"list": {}},
               "screen_type_map": [{"glob":"**/*List.Designer.cs","screen_type":"list"}],
               "destructive": {"actions": ["delete"], "require_confirmation": true}
@@ -924,6 +1124,80 @@ namespace Demo {
     fn verbatim_strings_are_preserved() {
         let stripped = strip_comments("var s = @\"a \"\" // b\"; // c");
         assert!(stripped.contains("@\"a \"\" // b\""));
+    }
+
+    const EXTRA: &str = r#"
+namespace X {
+  partial class F {
+    private void InitializeComponent() {
+      this.components = new System.ComponentModel.Container();
+      this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
+      this.btnAddress = new System.Windows.Forms.Button();
+      this.btnSearch = new System.Windows.Forms.Button();
+      this.btnAdd = new System.Windows.Forms.Button();
+      this.btnSearch.Text = "}{";
+      this.btnAddress.Text = "Address";
+      this.btnSearch.AccessibleName = "検索";
+      this.btnSearch.TabIndex = 1;
+      this.btnAdd.AccessibleName = "新規";
+      this.btnAdd.TabIndex = 2;
+      this.Controls.AddRange(new System.Windows.Forms.Control[] { this.btnSearch, this.btnAdd });
+      this.Name = "F";
+    }
+  }
+}
+"#;
+
+    #[test]
+    fn source_locations_are_absolute_in_the_file() {
+        let extraction = parse_designer(EXTRA, "src/F.Designer.cs", &contract());
+        let screen = &extraction.screens[0];
+        let expected = EXTRA
+            .lines()
+            .position(|line| line.contains("this.btnSearch = new"))
+            .unwrap() as u32
+            + 1;
+        let location = screen
+            .component("btnSearch")
+            .unwrap()
+            .source_location
+            .as_ref()
+            .unwrap();
+        assert_eq!(location.line, expected);
+    }
+
+    #[test]
+    fn form_level_new_assignments_are_not_components() {
+        let extraction = parse_designer(EXTRA, "src/F.Designer.cs", &contract());
+        let screen = &extraction.screens[0];
+        assert!(screen.component("AutoScaleDimensions").is_none());
+        assert!(screen.component("components").is_none());
+    }
+
+    #[test]
+    fn action_inference_uses_identifier_words() {
+        let extraction = parse_designer(EXTRA, "src/F.Designer.cs", &contract());
+        let screen = &extraction.screens[0];
+        assert_eq!(screen.component("btnAddress").unwrap().action, None);
+        assert_eq!(
+            screen.component("btnSearch").unwrap().action.as_deref(),
+            Some("search")
+        );
+    }
+
+    #[test]
+    fn add_range_sets_parents_and_string_braces_do_not_truncate() {
+        let extraction = parse_designer(EXTRA, "src/F.Designer.cs", &contract());
+        let screen = &extraction.screens[0];
+        assert_eq!(
+            screen.component("btnSearch").unwrap().parent_id.as_deref(),
+            Some("F")
+        );
+        assert_eq!(
+            screen.component("btnAdd").unwrap().parent_id.as_deref(),
+            Some("F")
+        );
+        assert!(screen.component("btnAdd").is_some());
     }
 
     #[test]

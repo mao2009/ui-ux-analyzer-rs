@@ -32,7 +32,7 @@ The loader rejects unknown fields and unsupported `schema_version` values.
 
 - `schema_version` must be 1.
 - `include` and `frameworks` must not be empty.
-- All globs must parse.
+- All globs must parse; path globs must be relative and must not contain `..`.
 - Denied-term IDs and action IDs must be unique.
 - `screen_types.*.required_actions`, `forbidden_actions`, `action_order` must
   reference declared `terminology.actions`.
@@ -62,5 +62,7 @@ The loader rejects unknown fields and unsupported `schema_version` values.
 }
 ```
 
-Omitted fields match any value. An entry is consumed by at most one diagnostic;
-unmatched entries are reported as stale.
+Omitted fields match any value (wildcard). An entry is consumed by at most one
+diagnostic; unmatched entries are reported as stale. A baseline can suppress
+diagnostics, but it cannot produce a clean result for suppressed unresolved
+analysis (non-strict exits 1, strict exits 2).

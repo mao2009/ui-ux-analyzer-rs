@@ -50,6 +50,14 @@ pub fn has_unresolved(diagnostics: &[Diagnostic]) -> bool {
 pub fn extract(root: &Path, contract: &Contract) -> Result<Extraction, AnalyzerError> {
     let files = safefs::collect_files(root, &contract.include, &contract.exclude)?;
     let mut extraction = Extraction::default();
+    if files.is_empty() {
+        extraction.issues.push(adapter::ExtractIssue {
+            file: ".".into(),
+            line: None,
+            column: None,
+            message: "no files matched the contract include globs".into(),
+        });
+    }
     for file in files {
         let name = file.to_string_lossy().replace('\\', "/");
         extraction.files += 1;
