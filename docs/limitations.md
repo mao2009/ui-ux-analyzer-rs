@@ -37,6 +37,10 @@ This document is the honest guarantee boundary of the MVP.
 - **All GUI frameworks.** Only the adapters compiled in by Cargo features and
   listed in the contract are enabled. No Rust GUI adapter is implemented yet;
   WinForms was removed from the standard build in R1.1.
+- **Symlinks in the analyzed tree.** Directory collection refuses every
+  non-excluded symlink (and non-regular file matching `include`) instead of
+  following or silently skipping it. Repositories with unrelated symlinks must
+  exclude them in the contract.
 - **TOCTOU.** The reader rejects symlinked components, opens the file and
   compares the opened handle's device/inode with the pre-open lstat result on
   Unix. An adversarial concurrent writer with the same OS privileges is still

@@ -244,8 +244,6 @@ name = "ui-ux-analyzer"
 version = "0.1.0"
 dependencies = [
  "serde",
- "serde_json",
- "thiserror",
  "ui-ux-contract",
  "ui-ux-model",
 ]
@@ -255,7 +253,6 @@ name = "ui-ux-analyzer-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
- "serde",
  "serde_json",
  "ui-ux-adapter-json",
  "ui-ux-analyzer",

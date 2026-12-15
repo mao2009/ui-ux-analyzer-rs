@@ -31,8 +31,9 @@ requires a newer Rust without an owner decision.
 - `ui-ux-analyzer` must never depend on an adapter crate.
 - `ui-ux-adapter-*` crates depend on `ui-ux-model` only (never on the engine or
   on each other).
-- Framework-specific parsing belongs in an adapter crate, never in the engine
-  or CLI. The CLI only selects adapters.
+- Framework-specific parsing belongs in a `ui-ux-adapter-*` crate that depends
+  only on `ui-ux-model`, never in the engine or CLI. The CLI only selects
+  adapters.
 - Adapter selection uses Cargo features (`adapter-json` is the default).
 - Do not create empty future-adapter crates.
 - WinForms is not part of the standard build (R1.1). Do not reintroduce it

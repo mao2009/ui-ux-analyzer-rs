@@ -57,3 +57,20 @@ pub fn extract_all(root: &Path, contract: &Contract) -> Result<Extraction, Adapt
     }
     Ok(extraction)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adapter_framework_names_match_the_contract() {
+        #[cfg(feature = "adapter-json")]
+        {
+            use ui_ux_contract::Framework;
+            assert_eq!(
+                ui_ux_adapter_json::JsonModelAdapter.framework(),
+                Framework::UiModelJson.adapter_name()
+            );
+        }
+    }
+}

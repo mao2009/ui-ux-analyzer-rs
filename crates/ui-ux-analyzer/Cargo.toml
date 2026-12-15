@@ -11,5 +11,3 @@ repository.workspace = true
 ui-ux-contract.workspace = true
 ui-ux-model.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
