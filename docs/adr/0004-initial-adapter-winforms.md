@@ -1,6 +1,6 @@
 # ADR 0004: Initial source adapter - WinForms Designer
 
-- Status: accepted (provisional; owner can replace it)
+- Status: superseded by ADR 0008 (R1.1). The WinForms adapter is no longer part of the standard build; the code is preserved in git history at `04bf322`.
 - Date: 2026-06
 
 ## Context

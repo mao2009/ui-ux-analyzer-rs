@@ -132,8 +132,19 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
             "raw values are now accepted",
         ));
     }
+    if !trusted.palette.allowed_colors.is_empty() && candidate.palette.allowed_colors.is_empty() {
+        out.push(Weakening::new(
+            "palette_disabled",
+            "palette.allowed_colors",
+            trusted.palette.allowed_colors.join(", "),
+            "empty (not checked)",
+            "the colour allow-list was emptied, which disables the check",
+        ));
+    }
     for color in &candidate.palette.allowed_colors {
-        if !trusted.palette.allowed_colors.contains(color) {
+        if !trusted.palette.allowed_colors.is_empty()
+            && !trusted.palette.allowed_colors.contains(color)
+        {
             out.push(Weakening::new(
                 "palette_expanded",
                 "palette.allowed_colors",
@@ -143,8 +154,20 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
             ));
         }
     }
+    if !trusted.typography.allowed_sizes.is_empty() && candidate.typography.allowed_sizes.is_empty()
+    {
+        out.push(Weakening::new(
+            "font_size_allowlist_disabled",
+            "typography.allowed_sizes",
+            format!("{:?}", trusted.typography.allowed_sizes),
+            "empty (not checked)",
+            "the font-size allow-list was emptied, which disables the check",
+        ));
+    }
     for size in &candidate.typography.allowed_sizes {
-        if !trusted.typography.allowed_sizes.contains(size) {
+        if !trusted.typography.allowed_sizes.is_empty()
+            && !trusted.typography.allowed_sizes.contains(size)
+        {
             out.push(Weakening::new(
                 "font_size_allowed",
                 "typography.allowed_sizes",
@@ -165,8 +188,17 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
             ));
         }
     }
+    if !trusted.spacing.allowed.is_empty() && candidate.spacing.allowed.is_empty() {
+        out.push(Weakening::new(
+            "spacing_allowlist_disabled",
+            "spacing.allowed",
+            trusted.spacing.allowed.join(", "),
+            "empty (not checked)",
+            "the spacing allow-list was emptied, which disables the check",
+        ));
+    }
     for spacing in &candidate.spacing.allowed {
-        if !trusted.spacing.allowed.contains(spacing) {
+        if !trusted.spacing.allowed.is_empty() && !trusted.spacing.allowed.contains(spacing) {
             out.push(Weakening::new(
                 "spacing_allowed",
                 "spacing.allowed",
@@ -257,15 +289,17 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                         "a denied term was changed",
                     ));
                 }
-                if term.match_mode == ui_ux_contract::MatchMode::Exact
-                    && after.match_mode == ui_ux_contract::MatchMode::Contains
+                // Exact -> contains forbids more (stronger). Contains -> exact
+                // forbids less, which is a weakening.
+                if term.match_mode == ui_ux_contract::MatchMode::Contains
+                    && after.match_mode == ui_ux_contract::MatchMode::Exact
                 {
                     out.push(Weakening::new(
-                        "denied_term_match_widened",
+                        "denied_term_match_narrowed",
                         format!("terminology.deny_terms.{}", term.id),
-                        "exact",
                         "contains",
-                        "matching became broader while the term stayed",
+                        "exact",
+                        "matching became narrower while the term stayed",
                     ));
                 }
             }
@@ -376,8 +410,8 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                 ));
             }
         }
-        for component in &after.forbidden_components {
-            if !before.forbidden_components.contains(component) {
+        for component in &before.forbidden_components {
+            if !after.forbidden_components.contains(component) {
                 out.push(Weakening::new(
                     "forbidden_component_removed",
                     format!("screen_types.{screen_type}.forbidden_components"),
@@ -699,6 +733,61 @@ mod tests {
         ] {
             assert!(kinds.contains(expected), "missing {expected}: {kinds:?}");
         }
+    }
+
+    #[test]
+    fn match_mode_direction_is_correct() {
+        let contains = contract(
+            r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],"terminology":{"deny_terms":[{"id":"t","term":"x","match_mode":"contains"}]}}"#,
+        );
+        let exact = contract(
+            r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],"terminology":{"deny_terms":[{"id":"t","term":"x","match_mode":"exact"}]}}"#,
+        );
+        assert!(diff(&contains, &exact)
+            .iter()
+            .any(|item| item.kind == "denied_term_match_narrowed"));
+        // exact -> contains forbids more; it is not a weakening.
+        assert!(!diff(&exact, &contains)
+            .iter()
+            .any(|item| item.kind.starts_with("denied_term_match")));
+    }
+
+    #[test]
+    fn forbidden_component_direction_is_correct() {
+        let with = contract(
+            r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],"screen_types":{"list":{"forbidden_components":["Legacy"]}}}"#,
+        );
+        let without = contract(
+            r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],"screen_types":{"list":{}}}"#,
+        );
+        assert!(diff(&with, &without)
+            .iter()
+            .any(|item| item.kind == "forbidden_component_removed"));
+        assert!(!diff(&without, &with)
+            .iter()
+            .any(|item| item.kind == "forbidden_component_removed"));
+    }
+
+    #[test]
+    fn emptying_an_allow_list_is_a_weakening() {
+        let full = contract(
+            r##"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],
+                "palette":{"allowed_colors":["#000000"]},
+                "typography":{"allowed_sizes":[12]},
+                "spacing":{"allowed":["8"]}}"##,
+        );
+        let empty = contract(
+            r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"]}"#,
+        );
+        let kinds: BTreeSet<String> = diff(&full, &empty)
+            .into_iter()
+            .map(|item| item.kind)
+            .collect();
+        assert!(kinds.contains("palette_disabled"));
+        assert!(kinds.contains("font_size_allowlist_disabled"));
+        assert!(kinds.contains("spacing_allowlist_disabled"));
+        // The reverse direction (enabling a check) is not a weakening.
+        assert!(diff(&empty, &full).is_empty());
     }
 
     #[test]

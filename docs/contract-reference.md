@@ -11,13 +11,13 @@ The loader rejects unknown fields and unsupported `schema_version` values.
 | `schema_version` | yes | Must be `1`. |
 | `include` | yes | Globs of inspected files, relative to the root. At least one. |
 | `exclude` | no | Globs skipped during collection. |
-| `frameworks` | yes | Enabled adapters: `ui-model-json`, `winforms`. |
+| `frameworks` | yes | Enabled adapters. Currently only `ui-model-json`. |
 | `tokens` | no | `color`/`spacing`/`font` token maps plus `forbid_raw_values`. |
 | `palette` | no | `allowed_colors` (`#RRGGBB`). Semantic colour mappings are not implemented yet. |
 | `typography` | no | `allowed_sizes`, `denied_families`. |
 | `spacing` | no | `allowed` values. |
 | `components` | no | `deny` types and `require` entries (optional screen types). |
-| `terminology` | no | `deny_terms`, `actions`, `require_consistent_labels`. |
+| `terminology` | no | `deny_terms`, `actions` (`label`, optional `screen_types`, `icon_only_allowed`), `require_consistent_labels`. |
 | `screen_types` | no | Map of screen type -> required/forbidden actions and components, `read_only`, `action_order`. |
 | `screen_type_map` | no | Glob -> screen type, used by source adapters. |
 | `accessibility` | no | `roles_requiring_name`, `roles_requiring_description`, `min_contrast_ratio`. |
@@ -41,6 +41,9 @@ The loader rejects unknown fields and unsupported `schema_version` values.
 - `palette.allowed_colors` must be `#RRGGBB`.
 - `min_contrast_ratio` must be within 1..=21.
 - `severity` keys and `exceptions[].rule` must be known rule IDs.
+- An action used by a screen type must exist in `terminology.actions`.
+- A component with an action that has a declared label must declare matching
+  visible text unless `icon_only_allowed` is true.
 - `baseline` must be a non-empty relative path.
 
 ## Baseline format

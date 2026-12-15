@@ -1,7 +1,9 @@
 [workspace]
 members = [
     "crates/ui-ux-contract",
+    "crates/ui-ux-model",
     "crates/ui-ux-analyzer",
+    "crates/ui-ux-adapter-json",
     "crates/ui-ux-analyzer-cli",
 ]
 resolver = "2"
@@ -21,4 +23,6 @@ clap = { version = "4", features = ["derive"] }
 glob = "0.3"
 
 ui-ux-contract = { path = "crates/ui-ux-contract" }
+ui-ux-model = { path = "crates/ui-ux-model" }
 ui-ux-analyzer = { path = "crates/ui-ux-analyzer" }
+ui-ux-adapter-json = { path = "crates/ui-ux-adapter-json" }

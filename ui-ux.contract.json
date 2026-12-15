@@ -1,16 +1,14 @@
 {
   "schema_version": 1,
   "include": [
-    "examples/sample-business-ui/clean.ui.json",
-    "examples/sample-source-adapter/clean/CustomerList.Designer.cs"
+    "examples/sample-business-ui/clean.ui.json"
   ],
   "exclude": [
     "target/**",
     ".git/**"
   ],
   "frameworks": [
-    "ui-model-json",
-    "winforms"
+    "ui-model-json"
   ],
   "tokens": {
     "color": {
@@ -154,12 +152,6 @@
       ]
     }
   },
-  "screen_type_map": [
-    {
-      "glob": "**/CustomerList.Designer.cs",
-      "screen_type": "list"
-    }
-  ],
   "accessibility": {
     "roles_requiring_name": [
       "button",

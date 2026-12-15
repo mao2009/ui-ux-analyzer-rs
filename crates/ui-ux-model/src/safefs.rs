@@ -146,6 +146,57 @@ pub fn read_text(root: &Path, relative: &Path, max_bytes: u64) -> Result<String,
     String::from_utf8(bytes).map_err(|_| FsError::InvalidUtf8(display(&current)))
 }
 
+/// Checks the components of a write target beneath `root`.
+///
+/// Existing components must be directories (or a regular file for the last
+/// component) and must never be symlinks. Missing trailing components are
+/// allowed; the caller may create them. This is a best-effort check, not a
+/// full TOCTOU defence.
+pub fn ensure_write_target(root: &Path, relative: &Path) -> Result<(), FsError> {
+    let root = root.canonicalize().map_err(|error| FsError::Io {
+        path: display(root),
+        message: error.to_string(),
+    })?;
+    if relative.is_absolute() {
+        return Err(FsError::OutsideRoot(display(relative)));
+    }
+    let mut components: Vec<&std::ffi::OsStr> = Vec::new();
+    for component in relative.components() {
+        match component {
+            Component::Normal(part) => components.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(FsError::OutsideRoot(display(relative)));
+            }
+        }
+    }
+    let mut current = root;
+    for (index, part) in components.iter().enumerate() {
+        current.push(part);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) => {
+                if metadata.file_type().is_symlink() {
+                    return Err(FsError::Symlink(display(&current)));
+                }
+                if index + 1 < components.len() && !metadata.is_dir() {
+                    return Err(FsError::NotRegularFile(display(&current)));
+                }
+                if index + 1 == components.len() && !metadata.is_file() {
+                    return Err(FsError::NotRegularFile(display(&current)));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => {
+                return Err(FsError::Io {
+                    path: display(&current),
+                    message: error.to_string(),
+                })
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Collects regular files under `root` matching `include` and not `exclude`.
 /// Symlinks are never followed. Results are sorted for determinism.
 pub fn collect_files(
@@ -338,6 +389,26 @@ mod tests {
             read_text(&dir, Path::new("bad"), 1024),
             Err(FsError::InvalidUtf8(_))
         ));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_target_rejects_symlinked_parent() {
+        let dir = tempdir("write-symlink");
+        fs::create_dir_all(dir.join("outside")).unwrap();
+        std::os::unix::fs::symlink(dir.join("outside"), dir.join("link")).unwrap();
+        assert!(matches!(
+            ensure_write_target(&dir, Path::new("link/ui-ux.contract.json")),
+            Err(FsError::Symlink(_))
+        ));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn write_target_allows_missing_relative_path() {
+        let dir = tempdir("write-missing");
+        assert!(ensure_write_target(&dir, Path::new("a/b/c.json")).is_ok());
         fs::remove_dir_all(dir).unwrap();
     }
 

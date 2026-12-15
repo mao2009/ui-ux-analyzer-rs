@@ -42,10 +42,27 @@ jobs:
         run: |
           set +e
           cargo run --locked -p ui-ux-analyzer-cli -- check --strict \
-            --contract examples/sample-source-adapter/ui-ux.contract.json
+            --contract examples/sample-business-ui/unresolved.contract.json
           code=$?
           set -e
           test "$code" -eq 2
+      - name: common core builds without the JSON adapter
+        run: cargo build --locked -p ui-ux-analyzer-cli --no-default-features
+      - name: dependency directions
+        run: |
+          cargo metadata --no-deps --format-version 1 > /tmp/uiux-meta.json
+          python3 - <<'PY'
+          import json
+          m = json.load(open('/tmp/uiux-meta.json'))
+          pkgs = {p['name']: p for p in m['packages']}
+          deps = lambda n: {d['name'] for d in pkgs[n]['dependencies']}
+          assert 'ui-ux-adapter-json' not in deps('ui-ux-analyzer'), 'analyzer must not depend on an adapter'
+          assert 'ui-ux-analyzer' not in deps('ui-ux-adapter-json'), 'adapter must not depend on the engine'
+          assert 'ui-ux-adapter-json' not in deps('ui-ux-model'), 'model must not depend on an adapter'
+          assert 'ui-ux-contract' not in deps('ui-ux-adapter-json')
+          assert 'ui-ux-adapter-json' in deps('ui-ux-analyzer-cli')
+          print('dependency directions OK')
+          PY
       - name: sarif is valid and deterministic
         run: |
           cargo run --locked -p ui-ux-analyzer-cli -- check \

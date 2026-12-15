@@ -52,8 +52,15 @@ pub enum ContractError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Framework {
-    Winforms,
     UiModelJson,
+}
+
+impl Framework {
+    pub fn adapter_name(self) -> &'static str {
+        match self {
+            Framework::UiModelJson => "ui-model-json",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -268,6 +275,9 @@ pub struct ActionLabel {
     pub label: String,
     #[serde(default)]
     pub screen_types: Vec<String>,
+    /// Allows a component with this action to have no visible text.
+    #[serde(default)]
+    pub icon_only_allowed: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -1,0 +1,11 @@
+[package]
+name = "ui-ux-adapter-json"
+description = "Declared UI model JSON adapter for ui-ux-analyzer-rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ui-ux-model.workspace = true

@@ -233,14 +233,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ui-ux-adapter-json"
+version = "0.1.0"
+dependencies = [
+ "ui-ux-model",
+]
+
+[[package]]
 name = "ui-ux-analyzer"
 version = "0.1.0"
 dependencies = [
- "glob",
  "serde",
  "serde_json",
  "thiserror",
  "ui-ux-contract",
+ "ui-ux-model",
 ]
 
 [[package]]
@@ -250,12 +257,24 @@ dependencies = [
  "clap",
  "serde",
  "serde_json",
+ "ui-ux-adapter-json",
  "ui-ux-analyzer",
  "ui-ux-contract",
+ "ui-ux-model",
 ]
 
 [[package]]
 name = "ui-ux-contract"
+version = "0.1.0"
+dependencies = [
+ "glob",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ui-ux-model"
 version = "0.1.0"
 dependencies = [
  "glob",

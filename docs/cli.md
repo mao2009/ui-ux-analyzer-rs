@@ -17,6 +17,12 @@ Binary: `ui-ux-analyzer` (`cargo run -p ui-ux-analyzer-cli -- ...`).
 `--root` defaults to the current directory. `--contract` defaults to
 `ui-ux.contract.json` in the current directory.
 
+Adapter selection is a build-time Cargo feature. The default build enables
+`adapter-json`. `cargo build -p ui-ux-analyzer-cli --no-default-features`
+produces a CLI with no adapter; it reports that no adapter handles the selected
+files instead of silently succeeding. A contract that names a framework whose
+adapter is not compiled in is also reported.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -89,20 +89,24 @@ Only implemented rules are published. Details: `docs/rules.md`.
 ## Architecture
 
 ```text
-crates/ui-ux-contract   contract model, strict loader, validation
-crates/ui-ux-analyzer   safe file reading, UI model, adapters, rule engine,
-                        baselines, contract weakening
-crates/ui-ux-analyzer-cli  CLI wiring and Human/JSON/SARIF rendering
+crates/ui-ux-contract       contract model, strict loader, validation
+crates/ui-ux-model          common UI model, adapter API, safe file access
+crates/ui-ux-analyzer       rule engine, diagnostics, baseline, weakening
+crates/ui-ux-adapter-json   declared UI model JSON adapter
+crates/ui-ux-analyzer-cli   CLI, adapter selection, Human/JSON/SARIF output
 ```
 
-The inspection engine is framework independent. Adapters convert sources to the
-common UI model: declared UI model JSON and a static WinForms Designer reader.
-See `docs/adr/`.
+The inspection engine is framework independent and never depends on an
+adapter. Adapters are separate crates selected with Cargo features;
+`adapter-json` is the default and currently the only implemented adapter.
+Rust GUI adapters (Slint/egui/iced) can be added later without touching the
+engine; none is implemented yet. WinForms was removed from the standard build in
+R1.1 (the implementation remains in git history). See `docs/adr/`.
 
 ## Samples
 
-- `examples/sample-business-ui` - list/edit/view screens, clean and violating models
-- `examples/sample-source-adapter` - WinForms Designer clean, violating and unresolved samples
+- `examples/sample-business-ui` - list/edit/view screens, clean, violating and
+  unresolved declared UI models
 
 ## Documentation
 

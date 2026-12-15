@@ -36,7 +36,6 @@
       "items": {
         "type": "string",
         "enum": [
-          "winforms",
           "ui-model-json"
         ]
       }
@@ -193,6 +192,9 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "icon_only_allowed": {
+                "type": "boolean"
               }
             }
           }

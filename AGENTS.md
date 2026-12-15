@@ -26,6 +26,18 @@ cargo run -p ui-ux-analyzer-cli -- check --strict
 MSRV is 1.89 (`rust-version` in `Cargo.toml`). Do not add a dependency that
 requires a newer Rust without an owner decision.
 
+## Module boundaries (Rust First)
+
+- `ui-ux-analyzer` must never depend on an adapter crate.
+- `ui-ux-adapter-*` crates depend on `ui-ux-model` only (never on the engine or
+  on each other).
+- Framework-specific parsing belongs in an adapter crate, never in the engine
+  or CLI. The CLI only selects adapters.
+- Adapter selection uses Cargo features (`adapter-json` is the default).
+- Do not create empty future-adapter crates.
+- WinForms is not part of the standard build (R1.1). Do not reintroduce it
+  without an owner decision; the code is in git history at `04bf322`.
+
 ## Implementation rules
 
 - Deterministic output: sort diagnostics and never depend on HashMap order.

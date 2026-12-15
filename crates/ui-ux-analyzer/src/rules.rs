@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ui_ux_contract::{parse_hex_color, Contract, MatchMode};
 
-use crate::adapter::ExtractIssue;
 use crate::diagnostic::{sort_diagnostics, Diagnostic, Precision};
-use crate::model::{Component, Provenance, Screen};
+use ui_ux_model::adapter::ExtractIssue;
+use ui_ux_model::model::{Component, Provenance, Screen};
 
 pub fn evaluate(
     contract: &Contract,
@@ -16,6 +16,7 @@ pub fn evaluate(
     let mut diagnostics = Vec::new();
     let screens = sorted_screens(screens);
     for screen in &screens {
+        screen_type_consistency(contract, screen, &mut diagnostics);
         for component in &screen.components {
             terminology(contract, screen, component, &mut diagnostics);
             tokens(contract, screen, component, &mut diagnostics);
@@ -82,6 +83,51 @@ fn is_interactive_type(component_type: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
+fn screen_type_consistency(contract: &Contract, screen: &Screen, out: &mut Vec<Diagnostic>) {
+    if let Some(mapped) = screen
+        .source_file
+        .as_deref()
+        .and_then(|path| contract.screen_type_for_path(path))
+    {
+        if mapped != screen.screen_type {
+            out.push(
+                Diagnostic::new(
+                    "UX-RS-012",
+                    contract.severity_for("UX-RS-012"),
+                    format!(
+                        "screen_type {:?} does not match the contract mapping {:?}",
+                        screen.screen_type, mapped
+                    ),
+                    Precision::Unresolved,
+                )
+                .screen(&screen.screen_id)
+                .location(screen.source_file.as_deref(), None, None)
+                .contract_ref("screen_type_map")
+                .expect(mapped)
+                .actual(&screen.screen_type),
+            );
+        }
+    }
+    if !contract.screen_types.is_empty() && !contract.screen_types.contains_key(&screen.screen_type)
+    {
+        out.push(
+            Diagnostic::new(
+                "UX-RS-012",
+                contract.severity_for("UX-RS-012"),
+                format!(
+                    "screen_type {:?} is not defined in the contract; type-specific rules cannot be applied",
+                    screen.screen_type
+                ),
+                Precision::Unresolved,
+            )
+            .screen(&screen.screen_id)
+            .location(screen.source_file.as_deref(), None, None)
+            .contract_ref("screen_types")
+            .actual(&screen.screen_type),
+        );
+    }
+}
+
 fn sorted_screens(screens: &[Screen]) -> Vec<Screen> {
     let mut screens = screens.to_vec();
     screens.sort_by(|a, b| a.screen_id.cmp(&b.screen_id));
@@ -112,66 +158,81 @@ fn terminology(
     component: &Component,
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(text) = component.visible_text.as_deref() else {
-        return;
-    };
-    for term in &contract.terminology.deny_terms {
-        let hit = match term.match_mode {
-            MatchMode::Exact => text.trim() == term.term,
-            MatchMode::Contains => text.contains(&term.term),
-        };
-        if hit {
-            let expected = term
-                .replacement
-                .clone()
-                .unwrap_or_else(|| format!("avoid {:?}", term.term));
-            out.push(
-                location(
-                    Diagnostic::new(
-                        "UX-RS-001",
-                        contract.severity_for("UX-RS-001"),
-                        format!("denied term {:?} used", term.term),
-                        Precision::Exact,
-                    ),
-                    screen,
-                    component,
-                )
-                .contract_ref(&format!("terminology.deny_terms.{}", term.id))
-                .expect(&expected)
-                .actual(text),
-            );
-        }
-    }
-    if let Some(action) = component.action.as_deref() {
-        let expected = contract
-            .terminology
-            .actions
-            .iter()
-            .find(|item| {
-                item.action == action
-                    && (item.screen_types.is_empty()
-                        || item.screen_types.iter().any(|ty| ty == &screen.screen_type))
-            })
-            .map(|item| item.label.clone());
-        if let Some(expected) = expected {
-            if text.trim() != expected {
+    let text = component.visible_text.as_deref();
+    if let Some(text) = text {
+        for term in &contract.terminology.deny_terms {
+            let hit = match term.match_mode {
+                MatchMode::Exact => text.trim() == term.term,
+                MatchMode::Contains => text.contains(&term.term),
+            };
+            if hit {
+                let expected = term
+                    .replacement
+                    .clone()
+                    .unwrap_or_else(|| format!("avoid {:?}", term.term));
                 out.push(
                     location(
                         Diagnostic::new(
                             "UX-RS-001",
                             contract.severity_for("UX-RS-001"),
-                            format!("action {action:?} uses an unexpected label"),
+                            format!("denied term {:?} used", term.term),
                             Precision::Exact,
                         ),
                         screen,
                         component,
                     )
-                    .contract_ref("terminology.actions")
+                    .contract_ref(&format!("terminology.deny_terms.{}", term.id))
                     .expect(&expected)
                     .actual(text),
                 );
             }
         }
+    }
+    let Some(action) = component.action.as_deref() else {
+        return;
+    };
+    let Some(rule) = contract.terminology.actions.iter().find(|item| {
+        item.action == action
+            && (item.screen_types.is_empty()
+                || item.screen_types.iter().any(|ty| ty == &screen.screen_type))
+    }) else {
+        return;
+    };
+    let actual = text.map(str::trim).unwrap_or("");
+    if actual.is_empty() {
+        if !rule.icon_only_allowed {
+            out.push(
+                location(
+                    Diagnostic::new(
+                        "UX-RS-001",
+                        contract.severity_for("UX-RS-001"),
+                        format!("required label for action {action:?} is missing"),
+                        Precision::Exact,
+                    ),
+                    screen,
+                    component,
+                )
+                .contract_ref("terminology.actions")
+                .expect(&rule.label)
+                .actual("missing"),
+            );
+        }
+    } else if actual != rule.label {
+        out.push(
+            location(
+                Diagnostic::new(
+                    "UX-RS-001",
+                    contract.severity_for("UX-RS-001"),
+                    format!("action {action:?} uses an unexpected label"),
+                    Precision::Exact,
+                ),
+                screen,
+                component,
+            )
+            .contract_ref("terminology.actions")
+            .expect(&rule.label)
+            .actual(text.unwrap_or_default()),
+        );
     }
 }
 
@@ -255,12 +316,23 @@ fn palette(contract: &Contract, screen: &Screen, component: &Component, out: &mu
             parse_hex_color(color).map(|(r, g, b)| format!("#{r:02X}{g:02X}{b:02X}"))
         })
         .collect();
-    for (attribute, value) in [
+    for (attribute, raw) in [
         ("foreground", component.foreground.as_deref()),
         ("background", component.background.as_deref()),
     ] {
-        let Some(value) = value else { continue };
-        match parse_hex_color(value) {
+        let Some(raw) = raw else { continue };
+        let Some(value) = attribute_value(
+            contract,
+            raw,
+            Some("color"),
+            attribute,
+            screen,
+            component,
+            out,
+        ) else {
+            continue;
+        };
+        match parse_hex_color(&value) {
             Some((r, g, b)) => {
                 let normalized = format!("#{r:02X}{g:02X}{b:02X}");
                 if !allowed.contains(&normalized) {
@@ -300,32 +372,37 @@ fn spacing_and_font(
 ) {
     if !contract.spacing.allowed.is_empty() {
         if let Some(spacing) = component.spacing.as_deref() {
-            let effective = contract
-                .tokens
-                .resolve(spacing)
-                .map(|(_, token)| token.value.clone())
-                .unwrap_or_else(|_| spacing.to_string());
-            if !contract
-                .spacing
-                .allowed
-                .iter()
-                .any(|item| item == &effective)
-            {
-                out.push(
-                    location(
-                        Diagnostic::new(
-                            "UX-RS-004",
-                            contract.severity_for("UX-RS-004"),
-                            "spacing is not an allowed value",
-                            Precision::Exact,
-                        ),
-                        screen,
-                        component,
-                    )
-                    .contract_ref("spacing.allowed")
-                    .expect(&contract.spacing.allowed.join(", "))
-                    .actual(&effective),
-                );
+            if let Some(effective) = attribute_value(
+                contract,
+                spacing,
+                Some("spacing"),
+                "spacing",
+                screen,
+                component,
+                out,
+            ) {
+                if !contract
+                    .spacing
+                    .allowed
+                    .iter()
+                    .any(|item| item == &effective)
+                {
+                    out.push(
+                        location(
+                            Diagnostic::new(
+                                "UX-RS-004",
+                                contract.severity_for("UX-RS-004"),
+                                "spacing is not an allowed value",
+                                Precision::Exact,
+                            ),
+                            screen,
+                            component,
+                        )
+                        .contract_ref("spacing.allowed")
+                        .expect(&contract.spacing.allowed.join(", "))
+                        .actual(&effective),
+                    );
+                }
             }
         }
     }
@@ -363,27 +440,37 @@ fn spacing_and_font(
         }
     }
     if let Some(family) = component.font_family.as_deref() {
-        if let Some(denied) = contract
-            .typography
-            .denied_families
-            .iter()
-            .find(|denied| denied.eq_ignore_ascii_case(family))
-        {
-            out.push(
-                location(
-                    Diagnostic::new(
-                        "UX-RS-004",
-                        contract.severity_for("UX-RS-004"),
-                        "font family is denied",
-                        Precision::Exact,
-                    ),
-                    screen,
-                    component,
-                )
-                .contract_ref("typography.denied_families")
-                .expect("an allowed font family")
-                .actual(denied),
-            );
+        if let Some(effective) = attribute_value(
+            contract,
+            family,
+            Some("font"),
+            "font_family",
+            screen,
+            component,
+            out,
+        ) {
+            if let Some(denied) = contract
+                .typography
+                .denied_families
+                .iter()
+                .find(|denied| denied.eq_ignore_ascii_case(&effective))
+            {
+                out.push(
+                    location(
+                        Diagnostic::new(
+                            "UX-RS-004",
+                            contract.severity_for("UX-RS-004"),
+                            "font family is denied",
+                            Precision::Exact,
+                        ),
+                        screen,
+                        component,
+                    )
+                    .contract_ref("typography.denied_families")
+                    .expect("an allowed font family")
+                    .actual(denied),
+                );
+            }
         }
     }
 }
@@ -479,38 +566,64 @@ fn contrast(
     let Some(minimum) = contract.accessibility.min_contrast_ratio else {
         return;
     };
-    let foreground = component.foreground.as_deref();
-    let background = component.background.as_deref();
-    match (foreground, background) {
-        (Some(fg), Some(bg)) => match (parse_hex_color(fg), parse_hex_color(bg)) {
-            (Some(fg), Some(bg)) => {
-                let ratio = contrast_ratio(fg, bg);
-                if ratio + f64::EPSILON < minimum {
-                    out.push(
-                        location(
-                            Diagnostic::new(
-                                "UX-RS-006",
-                                contract.severity_for("UX-RS-006"),
-                                format!("contrast ratio {ratio:.2} is below the minimum {minimum}"),
-                                Precision::Derived,
-                            ),
-                            screen,
-                            component,
-                        )
-                        .contract_ref("accessibility.min_contrast_ratio")
-                        .expect(&format!(">= {minimum}"))
-                        .actual(&format!("{ratio:.2}")),
-                    );
-                }
-            }
-            _ => out.push(unresolved_diagnostic(
+    match (
+        component.foreground.as_deref(),
+        component.background.as_deref(),
+    ) {
+        (Some(fg_raw), Some(bg_raw)) => {
+            let fg = attribute_value(
                 contract,
+                fg_raw,
+                Some("color"),
+                "foreground",
                 screen,
                 component,
-                "contrast cannot be computed: a colour is not opaque #RRGGBB",
-                "accessibility.min_contrast_ratio",
-            )),
-        },
+                out,
+            );
+            let bg = attribute_value(
+                contract,
+                bg_raw,
+                Some("color"),
+                "background",
+                screen,
+                component,
+                out,
+            );
+            let (Some(fg), Some(bg)) = (fg, bg) else {
+                return;
+            };
+            match (parse_hex_color(&fg), parse_hex_color(&bg)) {
+                (Some(fg), Some(bg)) => {
+                    let ratio = contrast_ratio(fg, bg);
+                    if ratio + f64::EPSILON < minimum {
+                        out.push(
+                            location(
+                                Diagnostic::new(
+                                    "UX-RS-006",
+                                    contract.severity_for("UX-RS-006"),
+                                    format!(
+                                        "contrast ratio {ratio:.2} is below the minimum {minimum}"
+                                    ),
+                                    Precision::Derived,
+                                ),
+                                screen,
+                                component,
+                            )
+                            .contract_ref("accessibility.min_contrast_ratio")
+                            .expect(&format!(">= {minimum}"))
+                            .actual(&format!("{ratio:.2}")),
+                        );
+                    }
+                }
+                _ => out.push(unresolved_diagnostic(
+                    contract,
+                    screen,
+                    component,
+                    "contrast cannot be computed: a colour is not opaque #RRGGBB",
+                    "accessibility.min_contrast_ratio",
+                )),
+            }
+        }
         (Some(_), None) | (None, Some(_)) => out.push(unresolved_diagnostic(
             contract,
             screen,
@@ -519,6 +632,53 @@ fn contrast(
             "accessibility.min_contrast_ratio",
         )),
         (None, None) => {}
+    }
+}
+
+/// Resolves a token reference when `raw` is one, checks its kind, and returns
+/// the effective value. Unknown `kind:id` references are reported as
+/// unresolved instead of being treated as a literal colour/spacing/font.
+fn attribute_value(
+    contract: &Contract,
+    raw: &str,
+    expected_kind: Option<&str>,
+    attribute: &str,
+    screen: &Screen,
+    component: &Component,
+    out: &mut Vec<Diagnostic>,
+) -> Option<String> {
+    match contract.tokens.resolve(raw) {
+        Ok((kind, token)) => {
+            if let Some(expected) = expected_kind {
+                if kind != expected {
+                    out.push(unresolved_diagnostic(
+                        contract,
+                        screen,
+                        component,
+                        &format!(
+                            "{attribute}: token {raw:?} is of kind {kind}, expected {expected}"
+                        ),
+                        "tokens",
+                    ));
+                    return None;
+                }
+            }
+            Some(token.value.clone())
+        }
+        Err(message) => {
+            if raw.contains(':') {
+                out.push(unresolved_diagnostic(
+                    contract,
+                    screen,
+                    component,
+                    &format!("{attribute}: {message}"),
+                    "tokens",
+                ));
+                None
+            } else {
+                Some(raw.to_string())
+            }
+        }
     }
 }
 
@@ -1122,8 +1282,8 @@ mod tests {
 #[cfg(test)]
 mod regression_tests {
     use super::*;
-    use crate::model::{Component, Provenance, Screen};
     use ui_ux_contract::Contract;
+    use ui_ux_model::model::{Component, Provenance, Screen};
 
     fn contract(extra: &str) -> Contract {
         let text = format!(
@@ -1148,6 +1308,75 @@ mod regression_tests {
             provenance: Provenance::DeclaredModel,
             ..Component::default()
         }
+    }
+
+    #[test]
+    fn undefined_screen_type_is_unresolved_only_when_types_are_defined() {
+        let typed = contract(r#","screen_types":{"list":{}}"#);
+        let diagnostics = evaluate(&typed, &[screen("S", "other", vec![])], &[]);
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.rule_id == "UX-RS-012" && item.message.contains("not defined")));
+
+        let empty = contract("");
+        let diagnostics = evaluate(&empty, &[screen("S", "other", vec![])], &[]);
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    }
+
+    #[test]
+    fn screen_type_mapping_mismatch_is_unresolved() {
+        let contract = contract(
+            r#","screen_types":{"list":{},"edit":{}},"screen_type_map":[{"glob":"**/*.ui.json","screen_type":"list"}]"#,
+        );
+        let mut target = screen("S", "edit", vec![]);
+        target.source_file = Some("a.ui.json".into());
+        let diagnostics = evaluate(&contract, &[target], &[]);
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.rule_id == "UX-RS-012" && item.message.contains("does not match")));
+    }
+
+    #[test]
+    fn required_action_label_must_be_declared_unless_icon_only() {
+        let labelled = contract(r#","terminology":{"actions":[{"action":"save","label":"保存"}]}"#);
+        let mut save = component("btnSave", "Button");
+        save.action = Some("save".into());
+        let diagnostics = evaluate(&labelled, &[screen("S", "list", vec![save])], &[]);
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.rule_id == "UX-RS-001" && item.actual.as_deref() == Some("missing")));
+
+        let icon_contract = contract(
+            r#","terminology":{"actions":[{"action":"save","label":"保存","icon_only_allowed":true}]}"#,
+        );
+        let mut icon = component("btnSave", "Button");
+        icon.action = Some("save".into());
+        let diagnostics = evaluate(&icon_contract, &[screen("S", "list", vec![icon])], &[]);
+        assert!(!diagnostics.iter().any(|item| item.rule_id == "UX-RS-001"));
+    }
+
+    #[test]
+    fn colour_tokens_are_resolved_for_palette_and_contrast() {
+        let contract = contract(
+            r##","tokens":{"color":{"primary":{"value":"#000000"}},"spacing":{"sm":{"value":"8"}}},"palette":{"allowed_colors":["#000000","#FFFFFF"]},"accessibility":{"min_contrast_ratio":4.5}"##,
+        );
+        let mut component = component("panel", "Panel");
+        component.foreground = Some("color:primary".into());
+        component.background = Some("#FFFFFF".into());
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![component])], &[]);
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+
+        let mut wrong_kind = self::component("panel2", "Panel");
+        wrong_kind.foreground = Some("spacing:sm".into());
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![wrong_kind])], &[]);
+        assert!(diagnostics
+            .iter()
+            .any(|item| item.rule_id == "UX-RS-012" && item.message.contains("expected color")));
+
+        let mut unknown = self::component("panel3", "Panel");
+        unknown.foreground = Some("color:missing".into());
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![unknown])], &[]);
+        assert!(diagnostics.iter().any(|item| item.rule_id == "UX-RS-012"));
     }
 
     #[test]

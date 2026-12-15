@@ -11,12 +11,12 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use ui_ux_analyzer::baseline::{self, Baseline};
 use ui_ux_analyzer::diagnostic::{self, Diagnostic};
-use ui_ux_analyzer::safefs;
-use ui_ux_analyzer::{
-    check, extract, has_unresolved, model_from_screens, weaken, AnalyzerError, VERSION,
-};
+use ui_ux_analyzer::{check_model, has_unresolved, weaken, CheckResult, VERSION};
 use ui_ux_contract::Contract;
+use ui_ux_model::model::UiModel;
+use ui_ux_model::safefs;
 
+mod adapters;
 mod render;
 
 const DEFAULT_CONTRACT: &str = include_str!("default_contract.json");
@@ -165,6 +165,14 @@ fn load_contract(root: &Path, path: &Path) -> Result<Contract, String> {
 
 fn cmd_init(path: &Path, force: bool) -> CliResult {
     ensure_relative(path).map_err(|message| (2, message))?;
+    let cwd = std::env::current_dir().map_err(|error| {
+        (
+            2,
+            format!("cannot determine the current directory: {error}"),
+        )
+    })?;
+    safefs::ensure_write_target(&cwd, path)
+        .map_err(|error| (2, format!("unsafe write target: {error}")))?;
     match std::fs::symlink_metadata(path) {
         Ok(metadata) => {
             if metadata.file_type().is_symlink() || !metadata.is_file() {
@@ -220,10 +228,19 @@ fn cmd_validate(path: &Path) -> CliResult {
 
 fn cmd_check(contract_path: &Path, root: &Path, format: Format, strict: bool) -> CliResult {
     let contract = load_contract(root, contract_path).map_err(|message| (2, message))?;
-    let mut result = check(root, &contract).map_err(|error| match error {
-        AnalyzerError::Fs(error) => (2, error.to_string()),
-        AnalyzerError::Model(error) => (2, error.to_string()),
-    })?;
+    let extraction =
+        adapters::extract_all(root, &contract).map_err(|error| (2, error.to_string()))?;
+    let diagnostics = check_model(&contract, &extraction.screens, &extraction.issues);
+    let mut result = CheckResult {
+        diagnostics,
+        files: extraction.files,
+        screens: extraction.screens.len(),
+        components: extraction
+            .screens
+            .iter()
+            .map(|screen| screen.components.len())
+            .sum(),
+    };
     let mut baseline_outcome = baseline::BaselineOutcome::default();
     if let Some(path) = &contract.baseline {
         let text = read_json(root, Path::new(path))
@@ -323,9 +340,10 @@ fn cmd_rules(format: Format) -> CliResult {
 
 fn cmd_extract(contract_path: &Path, root: &Path, format: Format) -> CliResult {
     let contract = load_contract(root, contract_path).map_err(|message| (2, message))?;
-    let extraction = extract(root, &contract).map_err(|error| (2, error.to_string()))?;
+    let extraction =
+        adapters::extract_all(root, &contract).map_err(|error| (2, error.to_string()))?;
     let issues = extraction.issues.clone();
-    let model = model_from_screens(extraction.screens);
+    let model = UiModel::from_screens(extraction.screens);
     match format {
         Format::Json => {
             println!("{}", serde_json::to_string_pretty(&model).unwrap());

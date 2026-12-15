@@ -8,8 +8,7 @@
     ".git/**"
   ],
   "frameworks": [
-    "ui-model-json",
-    "winforms"
+    "ui-model-json"
   ],
   "tokens": {
     "color": {
@@ -153,7 +152,6 @@
       ]
     }
   },
-  "screen_type_map": [],
   "accessibility": {
     "roles_requiring_name": [
       "button",

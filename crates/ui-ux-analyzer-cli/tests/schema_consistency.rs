@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
-use ui_ux_analyzer::model::UiModel;
 use ui_ux_contract::Contract;
+use ui_ux_model::model::UiModel;
 
 fn workspace() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -168,7 +168,7 @@ fn all_contract_examples_match_the_schema() {
     for path in [
         "ui-ux.contract.json",
         "examples/sample-business-ui/ui-ux.contract.json",
-        "examples/sample-source-adapter/ui-ux.contract.json",
+        "examples/sample-business-ui/unresolved.contract.json",
     ] {
         validate_contract(path);
     }

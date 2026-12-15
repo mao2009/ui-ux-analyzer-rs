@@ -70,7 +70,7 @@ consistently.
 | Value | Meaning |
 | --- | --- |
 | `source-code` | Read directly from source code. |
-| `declared-model` | Declared in a UI model file (the JSON adapter applies this when omitted). |
+| `declared-model` | Declared in a UI model file. The JSON adapter applies this to every component, even when the input claims `source-code` or `measured`. |
 | `derived` | Deterministically derived from known information. |
 | `measured` | Supplied by an external measurement. |
 | `unknown` | Origin unknown. |
@@ -81,6 +81,15 @@ provenance (for example confirmation evidence for destructive actions) treat
 
 ## Evidence is not invented
 
-A delete button does not imply that a confirmation dialog exists. The WinForms
-adapter records `confirmation` as unresolved; only a declared model can provide
-confirmation evidence.
+A delete button does not imply that a confirmation dialog exists. A source
+adapter must record `confirmation` as unresolved unless it can prove the
+behaviour; only a declared model can provide confirmation evidence.
+
+## Trust boundary of JSON input
+
+A JSON file is a declaration, not an observation. The JSON adapter therefore:
+
+- records `declared-model` provenance for every component;
+- replaces any declared `source_file`/`source_location.file` with the real
+  input path, so a model cannot select a contract exception;
+- reports structural errors as hard errors and parse errors as UX-RS-012.

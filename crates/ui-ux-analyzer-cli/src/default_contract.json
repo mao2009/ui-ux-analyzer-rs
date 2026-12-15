@@ -1,8 +1,15 @@
 {
   "schema_version": 1,
-  "include": ["**/*.ui.json", "**/*.Designer.cs"],
-  "exclude": ["target/**", ".git/**"],
-  "frameworks": ["ui-model-json", "winforms"],
+  "include": [
+    "**/*.ui.json"
+  ],
+  "exclude": [
+    "target/**",
+    ".git/**"
+  ],
+  "frameworks": [
+    "ui-model-json"
+  ],
   "tokens": {
     "color": {},
     "spacing": {},
@@ -31,12 +38,16 @@
   "screen_types": {},
   "screen_type_map": [],
   "accessibility": {
-    "roles_requiring_name": ["button"],
+    "roles_requiring_name": [
+      "button"
+    ],
     "roles_requiring_description": [],
     "min_contrast_ratio": 4.5
   },
   "destructive": {
-    "actions": ["delete"],
+    "actions": [
+      "delete"
+    ],
     "require_confirmation": true
   },
   "keyboard": {
@@ -46,5 +57,7 @@
   },
   "severity": {},
   "exceptions": [],
-  "protected_paths": ["ui-ux.contract.json"]
+  "protected_paths": [
+    "ui-ux.contract.json"
+  ]
 }

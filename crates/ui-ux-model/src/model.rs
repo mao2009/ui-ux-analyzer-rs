@@ -144,6 +144,13 @@ pub enum Provenance {
 }
 
 impl UiModel {
+    pub fn from_screens(screens: Vec<Screen>) -> Self {
+        Self {
+            schema_version: UI_MODEL_SCHEMA_VERSION,
+            screens,
+        }
+    }
+
     pub fn parse_str(text: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(text)
     }

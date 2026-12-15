@@ -101,15 +101,21 @@ fn violations_exit_1_and_formats_agree() {
 
 #[test]
 fn strict_fails_closed_on_unresolved() {
-    let args = [
-        "check",
-        "--contract",
-        "examples/sample-source-adapter/ui-ux.contract.json",
-    ];
-    let normal = run(&args);
-    assert_eq!(code(&normal), 1);
-    let strict = run(&[&args[..], &["--strict"]].concat());
-    assert_eq!(code(&strict), 2);
+    let dir = tempdir("unresolved");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.ui.json"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("s.ui.json"),
+        r#"{"schema_version":1,"screens":[{"screen_id":"S","screen_type":"list","components":[
+            {"component_id":"x","component_type":"Button","unresolved":[{"attribute":"text","reason":"dynamic"}]}]}]}"#,
+    )
+    .unwrap();
+    assert_eq!(code(&run_in(&dir, &["check"])), 1);
+    assert_eq!(code(&run_in(&dir, &["check", "--strict"])), 2);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -336,5 +342,18 @@ fn init_refuses_a_symlink() {
     let output = run_in(&dir, &["init"]);
     assert_eq!(code(&output), 2);
     assert!(!outside.exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn init_refuses_a_symlinked_parent_directory() {
+    let dir = tempdir("init-parent-symlink");
+    let outside = dir.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
+    let output = run_in(&dir, &["init", "--contract", "link/ui-ux.contract.json"]);
+    assert_eq!(code(&output), 2);
+    assert!(!outside.join("ui-ux.contract.json").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -1,15 +1,14 @@
 {
   "schema_version": 1,
   "include": [
-    "examples/sample-source-adapter/**/*.Designer.cs"
+    "examples/sample-business-ui/unresolved.ui.json"
   ],
   "exclude": [
     "target/**",
     ".git/**"
   ],
   "frameworks": [
-    "ui-model-json",
-    "winforms"
+    "ui-model-json"
   ],
   "tokens": {
     "color": {
@@ -153,12 +152,6 @@
       ]
     }
   },
-  "screen_type_map": [
-    {
-      "glob": "**/*.Designer.cs",
-      "screen_type": "list"
-    }
-  ],
   "accessibility": {
     "roles_requiring_name": [
       "button",

@@ -11,9 +11,15 @@ repository.workspace = true
 name = "ui-ux-analyzer"
 path = "src/main.rs"
 
+[features]
+default = ["adapter-json"]
+adapter-json = ["dep:ui-ux-adapter-json"]
+
 [dependencies]
 ui-ux-contract.workspace = true
+ui-ux-model.workspace = true
 ui-ux-analyzer.workspace = true
+ui-ux-adapter-json = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
