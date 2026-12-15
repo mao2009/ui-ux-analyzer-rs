@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "include": [
+    "examples/sample-business-ui/clean.ui.json",
+    "examples/sample-source-adapter/clean/CustomerList.Designer.cs"
+  ],
+  "exclude": ["target/**", ".git/**"],
+  "frameworks": ["ui-model-json", "winforms"],
+  "tokens": {
+    "color": {
+      "primary": {"value": "#0B5FFF"},
+      "danger": {"value": "#B00020"}
+    },
+    "spacing": {
+      "sm": {"value": "8"},
+      "md": {"value": "16"}
+    },
+    "font": {
+      "body": {"value": "12"}
+    }
+  },
+  "palette": {
+    "allowed_colors": ["#FFFFFF", "#000000", "#0B5FFF", "#B00020"],
+    "semantic": {"foreground": "color:primary"}
+  },
+  "typography": {
+    "allowed_sizes": [9, 12],
+    "denied_families": ["Comic Sans MS"]
+  },
+  "spacing": {"allowed": ["8", "16"]},
+  "components": {"deny": ["LegacyGrid"], "require": []},
+  "terminology": {
+    "deny_terms": [
+      {"id": "delete-noun", "term": "削除", "replacement": "削除する", "match_mode": "exact"}
+    ],
+    "actions": [
+      {"action": "search", "label": "検索"},
+      {"action": "add", "label": "新規"},
+      {"action": "edit", "label": "編集"},
+      {"action": "delete", "label": "削除する"},
+      {"action": "refresh", "label": "更新"},
+      {"action": "save", "label": "保存"},
+      {"action": "cancel", "label": "キャンセル"},
+      {"action": "close", "label": "閉じる"}
+    ],
+    "require_consistent_labels": true
+  },
+  "screen_types": {
+    "list": {
+      "required_actions": ["search", "add", "edit", "refresh"],
+      "forbidden_actions": [],
+      "required_components": ["DataGridView"],
+      "forbidden_components": ["LegacyGrid"],
+      "action_order": ["search", "add", "edit", "refresh"]
+    },
+    "edit": {
+      "required_actions": ["save", "cancel"],
+      "forbidden_actions": ["delete"],
+      "required_components": []
+    },
+    "view": {
+      "read_only": true,
+      "required_actions": ["close"],
+      "forbidden_actions": ["add", "edit", "delete", "save"]
+    }
+  },
+  "screen_type_map": [
+    {"glob": "**/CustomerList.Designer.cs", "screen_type": "list"}
+  ],
+  "accessibility": {
+    "roles_requiring_name": ["button", "textbox"],
+    "roles_requiring_description": [],
+    "min_contrast_ratio": 4.5
+  },
+  "destructive": {"actions": ["delete"], "require_confirmation": true},
+  "keyboard": {
+    "unique_tab_index": true,
+    "deny_duplicate_shortcuts": true,
+    "required_shortcuts": [{"screen_type": "list", "key": "F5"}]
+  },
+  "severity": {},
+  "exceptions": [],
+  "protected_paths": ["ui-ux.contract.json"]
+}

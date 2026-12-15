@@ -1,0 +1,158 @@
+//! Output renderers. Structured formats never mix logs into stdout.
+
+use serde_json::json;
+use ui_ux_analyzer::diagnostic::{self, Diagnostic};
+use ui_ux_analyzer::{CheckResult, VERSION};
+use ui_ux_contract::Severity;
+
+fn severity_name(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+    }
+}
+
+pub fn human(diagnostics: &[Diagnostic]) {
+    for diagnostic in diagnostics {
+        match (&diagnostic.source_file, diagnostic.line) {
+            (Some(file), Some(line)) => {
+                print!("{file}:{line}:{}: ", diagnostic.column.unwrap_or(1))
+            }
+            (Some(file), None) => print!("{file}: "),
+            _ => {}
+        }
+        println!(
+            "{}[{}] {}",
+            severity_name(diagnostic.severity),
+            diagnostic.rule_id,
+            diagnostic.message
+        );
+        if diagnostic.screen_id.is_some() || diagnostic.component_id.is_some() {
+            println!(
+                "  screen={} component={}",
+                diagnostic.screen_id.as_deref().unwrap_or("-"),
+                diagnostic.component_id.as_deref().unwrap_or("-")
+            );
+        }
+        if diagnostic.expected.is_some() || diagnostic.actual.is_some() {
+            println!(
+                "  expected={} actual={}",
+                diagnostic.expected.as_deref().unwrap_or("-"),
+                diagnostic.actual.as_deref().unwrap_or("-")
+            );
+        }
+        if let Some(remediation) = &diagnostic.remediation {
+            println!("  remediation: {remediation}");
+        }
+    }
+}
+
+pub fn json(result: &CheckResult) {
+    let errors = result
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == Severity::Error)
+        .count();
+    let warnings = result
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == Severity::Warning)
+        .count();
+    let infos = result
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == Severity::Info)
+        .count();
+    let unresolved = result
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.precision == diagnostic::Precision::Unresolved)
+        .count();
+    let output = json!({
+        "tool": "ui-ux-analyzer",
+        "version": VERSION,
+        "summary": {
+            "files": result.files,
+            "screens": result.screens,
+            "components": result.components,
+            "diagnostics": result.diagnostics.len(),
+            "errors": errors,
+            "warnings": warnings,
+            "infos": infos,
+            "unresolved": unresolved,
+        },
+        "diagnostics": result.diagnostics,
+    });
+    println!("{}", serde_json::to_string_pretty(&output).unwrap());
+}
+
+pub fn sarif(diagnostics: &[Diagnostic]) {
+    let rules: Vec<_> = diagnostic::RULES
+        .iter()
+        .map(|rule| {
+            json!({
+                "id": rule.id,
+                "name": rule.id,
+                "shortDescription": {"text": rule.title},
+                "fullDescription": {"text": rule.summary},
+                "help": {"text": rule.remediation},
+                "defaultConfiguration": {
+                    "level": sarif_level(rule.default_severity),
+                },
+            })
+        })
+        .collect();
+    let results: Vec<_> = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let mut result = json!({
+                "ruleId": diagnostic.rule_id,
+                "level": sarif_level(diagnostic.severity),
+                "message": {"text": diagnostic.message},
+                "properties": {
+                    "precision": diagnostic.precision,
+                    "screenId": diagnostic.screen_id,
+                    "componentId": diagnostic.component_id,
+                    "contractRef": diagnostic.contract_ref,
+                    "expected": diagnostic.expected,
+                    "actual": diagnostic.actual,
+                },
+            });
+            if let Some(file) = &diagnostic.source_file {
+                result["locations"] = json!([{
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": file.replace('\\', "/")},
+                        "region": {
+                            "startLine": diagnostic.line.unwrap_or(1),
+                            "startColumn": diagnostic.column.unwrap_or(1),
+                        },
+                    }
+                }]);
+            }
+            result
+        })
+        .collect();
+    let sarif = json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {
+                "name": "ui-ux-analyzer",
+                "version": VERSION,
+                "informationUri": "https://github.com/mao2009/ui-ux-analyzer-rs",
+                "rules": rules,
+            }},
+            "results": results,
+        }],
+    });
+    println!("{}", serde_json::to_string_pretty(&sarif).unwrap());
+}
+
+fn sarif_level(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "note",
+    }
+}

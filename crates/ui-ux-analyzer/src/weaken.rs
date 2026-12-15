@@ -1,0 +1,586 @@
+//! Contract weakening detection (UX-RS-013).
+//!
+//! Compares a trusted contract with a candidate contract. This is a typed
+//! comparison of known fields, not a textual diff. It cannot protect against a
+//! candidate checker being replaced at the same time as the contract; see
+//! `docs/trust-boundary.md`.
+
+use std::collections::BTreeSet;
+
+use serde::Serialize;
+use ui_ux_contract::{Contract, Framework, Severity};
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Weakening {
+    pub kind: String,
+    pub path: String,
+    pub trusted: String,
+    pub candidate: String,
+    pub message: String,
+}
+
+impl Weakening {
+    fn new(
+        kind: &str,
+        path: impl Into<String>,
+        trusted: impl Into<String>,
+        candidate: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: kind.to_string(),
+            path: path.into(),
+            trusted: trusted.into(),
+            candidate: candidate.into(),
+            message: message.into(),
+        }
+    }
+}
+
+pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
+    let mut out = Vec::new();
+    if trusted.schema_version != candidate.schema_version {
+        out.push(Weakening::new(
+            "schema_version_changed",
+            "schema_version",
+            trusted.schema_version.to_string(),
+            candidate.schema_version.to_string(),
+            "schema version changed",
+        ));
+    }
+    // Narrowing include (fewer checked files) or widening exclude is a weakening.
+    for pattern in &trusted.include {
+        if !candidate.include.contains(pattern) {
+            out.push(Weakening::new(
+                "include_removed",
+                "include",
+                pattern,
+                candidate.include.join(", "),
+                "an include pattern was removed; fewer files are checked",
+            ));
+        }
+    }
+    for pattern in &candidate.exclude {
+        if !trusted.exclude.contains(pattern) {
+            out.push(Weakening::new(
+                "exclude_added",
+                "exclude",
+                trusted.exclude.join(", "),
+                pattern,
+                "an exclude pattern was added; files are skipped",
+            ));
+        }
+    }
+    for framework in &trusted.frameworks {
+        if !candidate.frameworks.contains(framework) {
+            out.push(Weakening::new(
+                "framework_removed",
+                "frameworks",
+                format!("{framework:?}"),
+                format!("{:?}", candidate.frameworks),
+                "an adapter was disabled",
+            ));
+        }
+    }
+    for rule in ui_ux_contract::KNOWN_RULE_IDS {
+        let before = trusted.severity_for(rule);
+        let after = candidate.severity_for(rule);
+        if after.rank() < before.rank() {
+            out.push(Weakening::new(
+                "severity_relaxed",
+                format!("severity.{rule}"),
+                format!("{before:?}"),
+                format!("{after:?}"),
+                "rule severity was relaxed",
+            ));
+        }
+    }
+    if trusted.tokens.forbid_raw_values && !candidate.tokens.forbid_raw_values {
+        out.push(Weakening::new(
+            "raw_values_allowed",
+            "tokens.forbid_raw_values",
+            "true",
+            "false",
+            "raw values are now accepted",
+        ));
+    }
+    for color in &candidate.palette.allowed_colors {
+        if !trusted.palette.allowed_colors.contains(color) {
+            out.push(Weakening::new(
+                "palette_expanded",
+                "palette.allowed_colors",
+                trusted.palette.allowed_colors.join(", "),
+                color,
+                "an allowed colour was added",
+            ));
+        }
+    }
+    for semantic in trusted.palette.semantic.keys() {
+        if !candidate.palette.semantic.contains_key(semantic) {
+            out.push(Weakening::new(
+                "semantic_color_removed",
+                format!("palette.semantic.{semantic}"),
+                "mapped",
+                "missing",
+                "a semantic colour mapping was removed",
+            ));
+        }
+    }
+    for size in &candidate.typography.allowed_sizes {
+        if !trusted.typography.allowed_sizes.contains(size) {
+            out.push(Weakening::new(
+                "font_size_allowed",
+                "typography.allowed_sizes",
+                format!("{:?}", trusted.typography.allowed_sizes),
+                size.to_string(),
+                "an allowed font size was added",
+            ));
+        }
+    }
+    for family in &trusted.typography.denied_families {
+        if !candidate.typography.denied_families.contains(family) {
+            out.push(Weakening::new(
+                "font_family_unbanned",
+                "typography.denied_families",
+                family,
+                "allowed",
+                "a denied font family was removed",
+            ));
+        }
+    }
+    for spacing in &candidate.spacing.allowed {
+        if !trusted.spacing.allowed.contains(spacing) {
+            out.push(Weakening::new(
+                "spacing_allowed",
+                "spacing.allowed",
+                trusted.spacing.allowed.join(", "),
+                spacing,
+                "an allowed spacing value was added",
+            ));
+        }
+    }
+    for component in &trusted.components.deny {
+        if !candidate.components.deny.contains(component) {
+            out.push(Weakening::new(
+                "component_unbanned",
+                "components.deny",
+                component,
+                "allowed",
+                "a denied component was removed",
+            ));
+        }
+    }
+    let candidate_required: BTreeSet<&str> = candidate
+        .components
+        .require
+        .iter()
+        .map(|item| item.component.as_str())
+        .collect();
+    for required in &trusted.components.require {
+        if !candidate_required.contains(required.component.as_str()) {
+            out.push(Weakening::new(
+                "required_component_removed",
+                "components.require",
+                &required.component,
+                "missing",
+                "a required component was removed",
+            ));
+        }
+    }
+    for term in &trusted.terminology.deny_terms {
+        match candidate
+            .terminology
+            .deny_terms
+            .iter()
+            .find(|item| item.id == term.id)
+        {
+            None => out.push(Weakening::new(
+                "denied_term_removed",
+                format!("terminology.deny_terms.{}", term.id),
+                &term.term,
+                "missing",
+                "a denied term was removed",
+            )),
+            Some(after) => {
+                if after.term != term.term {
+                    out.push(Weakening::new(
+                        "denied_term_changed",
+                        format!("terminology.deny_terms.{}", term.id),
+                        &term.term,
+                        &after.term,
+                        "a denied term was changed",
+                    ));
+                }
+                if term.match_mode == ui_ux_contract::MatchMode::Exact
+                    && after.match_mode == ui_ux_contract::MatchMode::Contains
+                {
+                    out.push(Weakening::new(
+                        "denied_term_match_widened",
+                        format!("terminology.deny_terms.{}", term.id),
+                        "exact",
+                        "contains",
+                        "matching became broader while the term stayed",
+                    ));
+                }
+            }
+        }
+    }
+    for action in &trusted.terminology.actions {
+        match candidate
+            .terminology
+            .actions
+            .iter()
+            .find(|item| item.action == action.action)
+        {
+            None => out.push(Weakening::new(
+                "action_removed",
+                format!("terminology.actions.{}", action.action),
+                &action.label,
+                "missing",
+                "an action definition was removed",
+            )),
+            Some(after) if after.label != action.label => out.push(Weakening::new(
+                "action_label_changed",
+                format!("terminology.actions.{}", action.action),
+                &action.label,
+                &after.label,
+                "an action label was changed",
+            )),
+            Some(_) => {}
+        }
+    }
+    if trusted.terminology.require_consistent_labels
+        && !candidate.terminology.require_consistent_labels
+    {
+        out.push(Weakening::new(
+            "consistent_labels_disabled",
+            "terminology.require_consistent_labels",
+            "true",
+            "false",
+            "cross-screen label consistency is no longer required",
+        ));
+    }
+    for (screen_type, before) in &trusted.screen_types {
+        let Some(after) = candidate.screen_types.get(screen_type) else {
+            out.push(Weakening::new(
+                "screen_type_removed",
+                format!("screen_types.{screen_type}"),
+                "present",
+                "missing",
+                "a screen type was removed",
+            ));
+            continue;
+        };
+        for action in &before.required_actions {
+            if !after.required_actions.contains(action) {
+                out.push(Weakening::new(
+                    "required_action_removed",
+                    format!("screen_types.{screen_type}.required_actions"),
+                    action,
+                    "missing",
+                    "a required action was removed",
+                ));
+            }
+        }
+        for action in &before.forbidden_actions {
+            if !after.forbidden_actions.contains(action) {
+                out.push(Weakening::new(
+                    "forbidden_action_removed",
+                    format!("screen_types.{screen_type}.forbidden_actions"),
+                    before.forbidden_actions.join(", "),
+                    action,
+                    "a forbidden action was removed",
+                ));
+            }
+        }
+        for component in &before.required_components {
+            if !after.required_components.contains(component) {
+                out.push(Weakening::new(
+                    "required_component_removed",
+                    format!("screen_types.{screen_type}.required_components"),
+                    component,
+                    "missing",
+                    "a required component was removed",
+                ));
+            }
+        }
+        for component in &after.forbidden_components {
+            if !before.forbidden_components.contains(component) {
+                out.push(Weakening::new(
+                    "forbidden_component_removed",
+                    format!("screen_types.{screen_type}.forbidden_components"),
+                    before.forbidden_components.join(", "),
+                    component,
+                    "a forbidden component was removed",
+                ));
+            }
+        }
+        if before.read_only && !after.read_only {
+            out.push(Weakening::new(
+                "read_only_disabled",
+                format!("screen_types.{screen_type}.read_only"),
+                "true",
+                "false",
+                "a read-only screen became writable",
+            ));
+        }
+        for action in &before.action_order {
+            if !after.action_order.contains(action) {
+                out.push(Weakening::new(
+                    "action_order_removed",
+                    format!("screen_types.{screen_type}.action_order"),
+                    action,
+                    "missing",
+                    "an ordered action was removed",
+                ));
+            }
+        }
+    }
+    for mapping in &trusted.screen_type_map {
+        if !candidate
+            .screen_type_map
+            .iter()
+            .any(|item| item.glob == mapping.glob && item.screen_type == mapping.screen_type)
+        {
+            out.push(Weakening::new(
+                "screen_mapping_removed",
+                "screen_type_map",
+                format!("{} -> {}", mapping.glob, mapping.screen_type),
+                "missing",
+                "a screen mapping was removed",
+            ));
+        }
+    }
+    for role in &trusted.accessibility.roles_requiring_name {
+        if !candidate.accessibility.roles_requiring_name.contains(role) {
+            out.push(Weakening::new(
+                "accessible_name_requirement_removed",
+                "accessibility.roles_requiring_name",
+                role,
+                "missing",
+                "an accessible-name requirement was removed",
+            ));
+        }
+    }
+    for role in &trusted.accessibility.roles_requiring_description {
+        if !candidate
+            .accessibility
+            .roles_requiring_description
+            .contains(role)
+        {
+            out.push(Weakening::new(
+                "accessible_description_requirement_removed",
+                "accessibility.roles_requiring_description",
+                role,
+                "missing",
+                "an accessible-description requirement was removed",
+            ));
+        }
+    }
+    match (
+        trusted.accessibility.min_contrast_ratio,
+        candidate.accessibility.min_contrast_ratio,
+    ) {
+        (Some(before), None) => out.push(Weakening::new(
+            "contrast_requirement_removed",
+            "accessibility.min_contrast_ratio",
+            before.to_string(),
+            "missing",
+            "the contrast requirement was removed",
+        )),
+        (Some(before), Some(after)) if after < before => out.push(Weakening::new(
+            "contrast_requirement_lowered",
+            "accessibility.min_contrast_ratio",
+            before.to_string(),
+            after.to_string(),
+            "the contrast requirement was lowered",
+        )),
+        _ => {}
+    }
+    for action in &trusted.destructive.actions {
+        if !candidate.destructive.actions.contains(action) {
+            out.push(Weakening::new(
+                "destructive_action_removed",
+                "destructive.actions",
+                action,
+                "missing",
+                "a destructive action is no longer treated as destructive",
+            ));
+        }
+    }
+    if trusted.destructive.require_confirmation && !candidate.destructive.require_confirmation {
+        out.push(Weakening::new(
+            "confirmation_not_required",
+            "destructive.require_confirmation",
+            "true",
+            "false",
+            "confirmation is no longer required",
+        ));
+    }
+    if trusted.keyboard.unique_tab_index && !candidate.keyboard.unique_tab_index {
+        out.push(Weakening::new(
+            "unique_tab_index_disabled",
+            "keyboard.unique_tab_index",
+            "true",
+            "false",
+            "tab index uniqueness is no longer checked",
+        ));
+    }
+    if trusted.keyboard.deny_duplicate_shortcuts && !candidate.keyboard.deny_duplicate_shortcuts {
+        out.push(Weakening::new(
+            "duplicate_shortcuts_allowed",
+            "keyboard.deny_duplicate_shortcuts",
+            "true",
+            "false",
+            "duplicate shortcuts are no longer checked",
+        ));
+    }
+    for shortcut in &trusted.keyboard.required_shortcuts {
+        if !candidate
+            .keyboard
+            .required_shortcuts
+            .iter()
+            .any(|item| item.screen_type == shortcut.screen_type && item.key == shortcut.key)
+        {
+            out.push(Weakening::new(
+                "required_shortcut_removed",
+                "keyboard.required_shortcuts",
+                format!("{} {}", shortcut.screen_type, shortcut.key),
+                "missing",
+                "a required shortcut was removed",
+            ));
+        }
+    }
+    for exception in &candidate.exceptions {
+        if !trusted
+            .exceptions
+            .iter()
+            .any(|item| item.rule == exception.rule && item.glob == exception.glob)
+        {
+            out.push(Weakening::new(
+                "exception_added",
+                "exceptions",
+                "absent",
+                format!("{} {}", exception.rule, exception.glob),
+                "an exception was added",
+            ));
+        }
+    }
+    for path in &trusted.protected_paths {
+        if !candidate.protected_paths.contains(path) {
+            out.push(Weakening::new(
+                "protected_path_removed",
+                "protected_paths",
+                path,
+                "missing",
+                "a protected path was removed",
+            ));
+        }
+    }
+    if trusted.baseline.is_none() && candidate.baseline.is_some() {
+        out.push(Weakening::new(
+            "baseline_introduced",
+            "baseline",
+            "none",
+            candidate.baseline.clone().unwrap_or_default(),
+            "a baseline was introduced; it can hide diagnostics",
+        ));
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Convenience for rendering a weakening as a UX-RS-013 diagnostic.
+pub fn to_diagnostic(weakening: &Weakening, severity: Severity) -> crate::diagnostic::Diagnostic {
+    crate::diagnostic::Diagnostic::new(
+        "UX-RS-013",
+        severity,
+        weakening.message.clone(),
+        crate::diagnostic::Precision::Exact,
+    )
+    .contract_ref(&weakening.path)
+    .expect(&weakening.trusted)
+    .actual(&weakening.candidate)
+}
+
+/// True when the candidate still enables the frameworks the trusted contract
+/// enabled (used by tests).
+pub fn framework_set(contract: &Contract) -> BTreeSet<Framework> {
+    contract.frameworks.iter().copied().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contract(text: &str) -> Contract {
+        Contract::parse_str(text).unwrap()
+    }
+
+    const TRUSTED: &str = r#"{
+      "schema_version": 1,
+      "include": ["**/*.ui.json"],
+      "frameworks": ["ui-model-json"],
+      "terminology": {"deny_terms": [{"id":"t1","term":"削除"}], "actions": [{"action":"save","label":"保存"},{"action":"search","label":"検索"}], "require_consistent_labels": true},
+      "screen_types": {"list": {"required_actions": ["search"], "forbidden_actions": ["save"], "read_only": true}},
+      "accessibility": {"roles_requiring_name": ["button"], "min_contrast_ratio": 4.5},
+      "destructive": {"actions": ["delete"], "require_confirmation": true},
+      "keyboard": {"unique_tab_index": true},
+      "severity": {"UX-RS-001": "error"}
+    }"#;
+
+    #[test]
+    fn removing_constraints_is_detected() {
+        let trusted = contract(TRUSTED);
+        let candidate = contract(
+            r#"{
+              "schema_version": 1,
+              "include": ["**/*.ui.json"],
+              "frameworks": ["ui-model-json"],
+              "terminology": {"deny_terms": [], "actions": [], "require_consistent_labels": false},
+              "screen_types": {"list": {"required_actions": [], "forbidden_actions": [], "read_only": false}},
+              "accessibility": {"roles_requiring_name": [], "min_contrast_ratio": 3.0},
+              "destructive": {"actions": [], "require_confirmation": false},
+              "keyboard": {"unique_tab_index": false},
+              "severity": {"UX-RS-001": "info"}
+            }"#,
+        );
+        let findings = diff(&trusted, &candidate);
+        let kinds: BTreeSet<&str> = findings.iter().map(|item| item.kind.as_str()).collect();
+        for expected in [
+            "denied_term_removed",
+            "action_removed",
+            "consistent_labels_disabled",
+            "required_action_removed",
+            "forbidden_action_removed",
+            "read_only_disabled",
+            "accessible_name_requirement_removed",
+            "contrast_requirement_lowered",
+            "destructive_action_removed",
+            "confirmation_not_required",
+            "unique_tab_index_disabled",
+            "severity_relaxed",
+        ] {
+            assert!(kinds.contains(expected), "missing {expected}: {kinds:?}");
+        }
+    }
+
+    #[test]
+    fn identical_contracts_have_no_findings() {
+        let trusted = contract(TRUSTED);
+        assert!(diff(&trusted, &trusted).is_empty());
+    }
+
+    #[test]
+    fn added_exception_is_detected() {
+        let trusted = contract(TRUSTED);
+        let candidate = contract(&TRUSTED.replace(
+            "\"severity\"",
+            "\"exceptions\":[{\"rule\":\"UX-RS-001\",\"glob\":\"legacy/**\",\"reason\":\"legacy\"}],\"severity\"",
+        ));
+        assert!(diff(&trusted, &candidate)
+            .iter()
+            .any(|item| item.kind == "exception_added"));
+    }
+}

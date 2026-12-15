@@ -1,0 +1,24 @@
+[workspace]
+members = [
+    "crates/ui-ux-contract",
+    "crates/ui-ux-analyzer",
+    "crates/ui-ux-analyzer-cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/mao2009/ui-ux-analyzer-rs"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+glob = "0.3"
+
+ui-ux-contract = { path = "crates/ui-ux-contract" }
+ui-ux-analyzer = { path = "crates/ui-ux-analyzer" }

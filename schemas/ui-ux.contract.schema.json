@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mao2009/ui-ux-analyzer-rs/schemas/ui-ux.contract.schema.json",
+  "title": "UI/UX contract",
+  "description": "Contract-as-SSOT for ui-ux-analyzer-rs. Unknown fields are rejected by both this schema and the Rust loader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "include", "frameworks"],
+  "properties": {
+    "schema_version": {"type": "integer", "enum": [1]},
+    "include": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "exclude": {"type": "array", "items": {"type": "string"}},
+    "frameworks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "enum": ["winforms", "ui-model-json"]}
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "color": {"$ref": "#/$defs/tokenMap"},
+        "spacing": {"$ref": "#/$defs/tokenMap"},
+        "font": {"$ref": "#/$defs/tokenMap"},
+        "forbid_raw_values": {"type": "boolean"}
+      }
+    },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowed_colors": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+        },
+        "semantic": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        }
+      }
+    },
+    "typography": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowed_sizes": {"type": "array", "items": {"type": "number", "minimum": 0}},
+        "denied_families": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "spacing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "components": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deny": {"type": "array", "items": {"type": "string"}},
+        "require": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["component"],
+            "properties": {
+              "component": {"type": "string"},
+              "screen_types": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "terminology": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deny_terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "term"],
+            "properties": {
+              "id": {"type": "string"},
+              "term": {"type": "string"},
+              "replacement": {"type": "string"},
+              "match_mode": {"type": "string", "enum": ["exact", "contains"]},
+              "reason": {"type": "string"}
+            }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "label"],
+            "properties": {
+              "action": {"type": "string"},
+              "label": {"type": "string"},
+              "screen_types": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        },
+        "require_consistent_labels": {"type": "boolean"}
+      }
+    },
+    "screen_types": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/screenTypeRules"}
+    },
+    "screen_type_map": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["glob", "screen_type"],
+        "properties": {
+          "glob": {"type": "string"},
+          "screen_type": {"type": "string"}
+        }
+      }
+    },
+    "accessibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "roles_requiring_name": {"type": "array", "items": {"type": "string"}},
+        "roles_requiring_description": {"type": "array", "items": {"type": "string"}},
+        "min_contrast_ratio": {"type": "number", "minimum": 1, "maximum": 21}
+      }
+    },
+    "destructive": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "actions": {"type": "array", "items": {"type": "string"}},
+        "require_confirmation": {"type": "boolean"}
+      }
+    },
+    "keyboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "unique_tab_index": {"type": "boolean"},
+        "deny_duplicate_shortcuts": {"type": "boolean"},
+        "required_shortcuts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["screen_type", "key"],
+            "properties": {
+              "screen_type": {"type": "string"},
+              "key": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "severity": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "enum": ["error", "warning", "info"]}
+    },
+    "exceptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule", "glob", "reason"],
+        "properties": {
+          "rule": {"type": "string", "pattern": "^UX-RS-[0-9]{3}$"},
+          "glob": {"type": "string"},
+          "reason": {"type": "string"}
+        }
+      }
+    },
+    "protected_paths": {"type": "array", "items": {"type": "string"}},
+    "baseline": {"type": "string"}
+  },
+  "$defs": {
+    "tokenMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["value"],
+        "properties": {
+          "value": {"type": "string"},
+          "description": {"type": "string"}
+        }
+      }
+    },
+    "screenTypeRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "required_actions": {"type": "array", "items": {"type": "string"}},
+        "forbidden_actions": {"type": "array", "items": {"type": "string"}},
+        "required_components": {"type": "array", "items": {"type": "string"}},
+        "forbidden_components": {"type": "array", "items": {"type": "string"}},
+        "read_only": {"type": "boolean"},
+        "action_order": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

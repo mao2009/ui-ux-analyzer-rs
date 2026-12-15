@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "include": ["**/*.ui.json", "**/*.Designer.cs"],
+  "exclude": ["target/**", ".git/**"],
+  "frameworks": ["ui-model-json", "winforms"],
+  "tokens": {
+    "color": {},
+    "spacing": {},
+    "font": {},
+    "forbid_raw_values": false
+  },
+  "palette": {
+    "allowed_colors": [],
+    "semantic": {}
+  },
+  "typography": {
+    "allowed_sizes": [],
+    "denied_families": []
+  },
+  "spacing": {
+    "allowed": []
+  },
+  "components": {
+    "deny": [],
+    "require": []
+  },
+  "terminology": {
+    "deny_terms": [],
+    "actions": [],
+    "require_consistent_labels": true
+  },
+  "screen_types": {},
+  "screen_type_map": [],
+  "accessibility": {
+    "roles_requiring_name": ["button"],
+    "roles_requiring_description": [],
+    "min_contrast_ratio": 4.5
+  },
+  "destructive": {
+    "actions": ["delete"],
+    "require_confirmation": true
+  },
+  "keyboard": {
+    "unique_tab_index": true,
+    "deny_duplicate_shortcuts": true,
+    "required_shortcuts": []
+  },
+  "severity": {},
+  "exceptions": [],
+  "protected_paths": ["ui-ux.contract.json"]
+}

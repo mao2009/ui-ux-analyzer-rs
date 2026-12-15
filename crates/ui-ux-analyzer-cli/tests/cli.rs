@@ -1,0 +1,233 @@
+//! End-to-end CLI contract tests: exit codes, formats and determinism.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn workspace() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn tempdir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "uiux-cli-{name}-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn run_in(cwd: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_ui-ux-analyzer"))
+        .current_dir(cwd)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn run(args: &[&str]) -> Output {
+    run_in(&workspace(), args)
+}
+
+fn code(output: &Output) -> i32 {
+    output.status.code().unwrap()
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+#[test]
+fn init_then_validate() {
+    let dir = tempdir("init");
+    let init = run_in(&dir, &["init"]);
+    assert_eq!(code(&init), 0, "{}", String::from_utf8_lossy(&init.stderr));
+    assert!(dir.join("ui-ux.contract.json").exists());
+    let validate = run_in(&dir, &["validate-contract"]);
+    assert_eq!(code(&validate), 0);
+    let again = run_in(&dir, &["init"]);
+    assert_eq!(code(&again), 2, "init must not overwrite without --force");
+    let forced = run_in(&dir, &["init", "--force"]);
+    assert_eq!(code(&forced), 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn clean_project_passes_strict() {
+    let output = run(&["check", "--strict"]);
+    assert_eq!(
+        code(&output),
+        0,
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn violations_exit_1_and_formats_agree() {
+    let common = [
+        "check",
+        "--contract",
+        "examples/sample-business-ui/ui-ux.contract.json",
+    ];
+    let human = run(&[&common[..], &["--format", "human"]].concat());
+    assert_eq!(code(&human), 1);
+    let json = run(&[&common[..], &["--format", "json"]].concat());
+    assert_eq!(code(&json), 1);
+    let sarif = run(&[&common[..], &["--format", "sarif"]].concat());
+    assert_eq!(code(&sarif), 1);
+
+    let json_value: serde_json::Value = serde_json::from_str(&stdout(&json)).unwrap();
+    let sarif_value: serde_json::Value = serde_json::from_str(&stdout(&sarif)).unwrap();
+    let json_ids: std::collections::BTreeSet<String> = json_value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["rule_id"].as_str().unwrap().to_string())
+        .collect();
+    let sarif_ids: std::collections::BTreeSet<String> = sarif_value["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["ruleId"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(json_ids, sarif_ids);
+    assert!(!json_ids.is_empty());
+}
+
+#[test]
+fn strict_fails_closed_on_unresolved() {
+    let args = [
+        "check",
+        "--contract",
+        "examples/sample-source-adapter/ui-ux.contract.json",
+    ];
+    let normal = run(&args);
+    assert_eq!(code(&normal), 1);
+    let strict = run(&[&args[..], &["--strict"]].concat());
+    assert_eq!(code(&strict), 2);
+}
+
+#[test]
+fn invalid_contract_exits_2() {
+    let dir = tempdir("bad-contract");
+    let path = dir.join("bad.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],"surprise":true}"#,
+    )
+    .unwrap();
+    let output = run(&["check", "--contract", path.to_str().unwrap(), "--root", "."]);
+    assert_eq!(code(&output), 2);
+    let validate = run(&["validate-contract", "--contract", path.to_str().unwrap()]);
+    assert_eq!(code(&validate), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn output_is_deterministic() {
+    let args = [
+        "check",
+        "--contract",
+        "examples/sample-business-ui/ui-ux.contract.json",
+        "--format",
+        "json",
+    ];
+    let first = run(&args);
+    let second = run(&args);
+    assert_eq!(stdout(&first), stdout(&second));
+    assert_eq!(code(&first), code(&second));
+}
+
+#[test]
+fn diff_contract_detects_weakening() {
+    let trusted = workspace().join("ui-ux.contract.json");
+    let value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&trusted).unwrap()).unwrap();
+    let dir = tempdir("diff");
+    let candidate = dir.join("candidate.json");
+    let mut weakened = value;
+    weakened["accessibility"]["min_contrast_ratio"] = serde_json::Value::from(3.0);
+    weakened["destructive"]["require_confirmation"] = serde_json::Value::Bool(false);
+    weakened["exceptions"] = serde_json::json!([
+        {"rule": "UX-RS-001", "glob": "legacy/**", "reason": "legacy"}
+    ]);
+    std::fs::write(&candidate, serde_json::to_string_pretty(&weakened).unwrap()).unwrap();
+    let output = run(&[
+        "diff-contract",
+        "--trusted",
+        trusted.to_str().unwrap(),
+        "--candidate",
+        candidate.to_str().unwrap(),
+        "--format",
+        "json",
+    ]);
+    assert_eq!(code(&output), 1);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let kinds: std::collections::BTreeSet<&str> = value["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.contains("contrast_requirement_lowered"));
+    assert!(kinds.contains("confirmation_not_required"));
+    assert!(kinds.contains("exception_added"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rules_and_explain() {
+    let rules = run(&["rules"]);
+    assert_eq!(code(&rules), 0);
+    assert!(stdout(&rules).contains("UX-RS-001"));
+    let explain = run(&["explain", "UX-RS-006"]);
+    assert_eq!(code(&explain), 0);
+    assert!(stdout(&explain).contains("Contrast"));
+    let unknown = run(&["explain", "UX-RS-999"]);
+    assert_eq!(code(&unknown), 2);
+}
+
+#[test]
+fn sarif_has_all_rule_descriptors() {
+    let output = run(&[
+        "check",
+        "--contract",
+        "examples/sample-business-ui/ui-ux.contract.json",
+        "--format",
+        "sarif",
+    ]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(value["version"], "2.1.0");
+    let rules = value["runs"][0]["tool"]["driver"]["rules"]
+        .as_array()
+        .unwrap();
+    let ids: std::collections::BTreeSet<&str> = rules
+        .iter()
+        .map(|rule| rule["id"].as_str().unwrap())
+        .collect();
+    let expected: std::collections::BTreeSet<&str> = ui_ux_analyzer::diagnostic::RULES
+        .iter()
+        .map(|rule| rule.id)
+        .collect();
+    assert_eq!(ids, expected);
+    assert_eq!(rules.len(), ui_ux_analyzer::diagnostic::RULES.len());
+}
+
+#[test]
+fn extract_outputs_a_ui_model() {
+    let output = run(&["extract"]);
+    assert_eq!(
+        code(&output),
+        0,
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(value["schema_version"], 1);
+    assert!(!value["screens"].as_array().unwrap().is_empty());
+}
