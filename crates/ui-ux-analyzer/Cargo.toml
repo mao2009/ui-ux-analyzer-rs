@@ -1,0 +1,13 @@
+[package]
+name = "ui-ux-analyzer"
+description = "Framework-independent UI/UX inspection engine for ui-ux-analyzer-rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ui-ux-contract.workspace = true
+ui-ux-model.workspace = true
+serde.workspace = true

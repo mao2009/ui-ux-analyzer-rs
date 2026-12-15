@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "screens": [
+    {
+      "screen_id": "CustomerList",
+      "screen_type": "list",
+      "source_file": "examples/sample-business-ui/clean.ui.json",
+      "components": [
+        {
+          "component_id": "searchBox",
+          "component_type": "TextBox",
+          "role": "textbox",
+          "accessible_name": "検索語",
+          "tab_index": 0,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "customerGrid",
+          "component_type": "DataGridView",
+          "role": "grid",
+          "tab_index": 1,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnSearch",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "検索",
+          "accessible_name": "検索",
+          "action": "search",
+          "tab_index": 2,
+          "foreground": "#000000",
+          "background": "#FFFFFF",
+          "font_size": 12,
+          "spacing": "8",
+          "design_tokens": [
+            "color:primary",
+            "spacing:sm",
+            "font:body"
+          ],
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnAdd",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "新規",
+          "accessible_name": "新規",
+          "action": "add",
+          "tab_index": 3,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnEdit",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "編集",
+          "accessible_name": "編集",
+          "action": "edit",
+          "tab_index": 4,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnRefresh",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "更新",
+          "accessible_name": "更新",
+          "action": "refresh",
+          "tab_index": 5,
+          "shortcut": "F5",
+          "provenance": "declared-model"
+        }
+      ]
+    },
+    {
+      "screen_id": "OrderList",
+      "screen_type": "list",
+      "source_file": "examples/sample-business-ui/clean.ui.json",
+      "components": [
+        {
+          "component_id": "orderSearch",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "検索",
+          "accessible_name": "検索",
+          "action": "search",
+          "tab_index": 1,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "orderAdd",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "新規",
+          "accessible_name": "新規",
+          "action": "add",
+          "tab_index": 2,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "orderEdit",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "編集",
+          "accessible_name": "編集",
+          "action": "edit",
+          "tab_index": 3,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "orderRefresh",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "更新",
+          "accessible_name": "更新",
+          "action": "refresh",
+          "tab_index": 4,
+          "shortcut": "F5",
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "orderGrid",
+          "component_type": "DataGridView",
+          "role": "grid",
+          "tab_index": 6,
+          "provenance": "declared-model"
+        }
+      ]
+    },
+    {
+      "screen_id": "CustomerEdit",
+      "screen_type": "edit",
+      "source_file": "examples/sample-business-ui/clean.ui.json",
+      "components": [
+        {
+          "component_id": "nameBox",
+          "component_type": "TextBox",
+          "role": "textbox",
+          "accessible_name": "顧客名",
+          "tab_index": 1,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnSave",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "保存",
+          "accessible_name": "保存",
+          "action": "save",
+          "tab_index": 2,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnCancel",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "キャンセル",
+          "accessible_name": "キャンセル",
+          "action": "cancel",
+          "tab_index": 3,
+          "provenance": "declared-model"
+        }
+      ]
+    },
+    {
+      "screen_id": "CustomerView",
+      "screen_type": "view",
+      "source_file": "examples/sample-business-ui/clean.ui.json",
+      "components": [
+        {
+          "component_id": "btnClose",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "閉じる",
+          "accessible_name": "閉じる",
+          "action": "close",
+          "tab_index": 1,
+          "provenance": "declared-model"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mao2009/ui-ux-analyzer-rs/schemas/ui-model.schema.json",
+  "title": "Common UI model",
+  "description": "Framework-independent UI intermediate representation accepted by ui-ux-analyzer-rs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "screens"],
+  "properties": {
+    "schema_version": {"type": "integer", "enum": [1]},
+    "screens": {"type": "array", "items": {"$ref": "#/$defs/screen"}}
+  },
+  "$defs": {
+    "screen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["screen_id", "screen_type"],
+      "properties": {
+        "screen_id": {"type": "string"},
+        "screen_type": {"type": "string"},
+        "source_file": {"type": "string"},
+        "components": {"type": "array", "items": {"$ref": "#/$defs/component"}}
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["component_id", "component_type"],
+      "properties": {
+        "component_id": {"type": "string"},
+        "component_type": {"type": "string"},
+        "parent_id": {"type": "string"},
+        "children": {"type": "array", "items": {"$ref": "#/$defs/component"}},
+        "role": {"type": "string"},
+        "visible_text": {"type": "string"},
+        "accessible_name": {"type": "string"},
+        "accessible_description": {"type": "string"},
+        "action": {"type": "string"},
+        "design_tokens": {"type": "array", "items": {"type": "string"}},
+        "foreground": {"type": "string"},
+        "background": {"type": "string"},
+        "spacing": {"type": "string"},
+        "font_size": {"type": "number"},
+        "font_family": {"type": "string"},
+        "enabled": {"type": "boolean"},
+        "visible": {"type": "boolean"},
+        "tab_index": {"type": "integer"},
+        "shortcut": {"type": "string"},
+        "destructive_action": {"type": "boolean"},
+        "confirmation": {"$ref": "#/$defs/confirmation"},
+        "source_location": {"$ref": "#/$defs/sourceLocation"},
+        "provenance": {
+          "type": "string",
+          "enum": ["source-code", "declared-model", "derived", "measured", "unknown"]
+        },
+        "unresolved": {"type": "array", "items": {"$ref": "#/$defs/unresolved"}}
+      }
+    },
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared"],
+      "properties": {
+        "declared": {"type": "boolean"},
+        "evidence": {"type": "string"}
+      }
+    },
+    "sourceLocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "line", "column"],
+      "properties": {
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 1},
+        "column": {"type": "integer", "minimum": 1}
+      }
+    },
+    "unresolved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attribute", "reason"],
+      "properties": {
+        "attribute": {"type": "string"},
+        "reason": {"type": "string"}
+      }
+    }
+  }
+}

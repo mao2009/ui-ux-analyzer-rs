@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "screens": [
+    {
+      "screen_id": "BadList",
+      "screen_type": "list",
+      "source_file": "examples/sample-business-ui/violations.ui.json",
+      "components": [
+        {
+          "component_id": "lblDanger",
+          "component_type": "Label",
+          "role": "label",
+          "visible_text": "削除",
+          "tab_index": 1,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnSearch",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "探す",
+          "action": "search",
+          "tab_index": 2,
+          "shortcut": "F5",
+          "foreground": "#FFFFFF",
+          "background": "#FFFFFF",
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnRefresh",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "更新",
+          "accessible_name": "更新",
+          "action": "refresh",
+          "tab_index": 2,
+          "shortcut": "F5",
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "legacyGrid",
+          "component_type": "LegacyGrid",
+          "role": "grid",
+          "tab_index": 3,
+          "foreground": "#123456",
+          "background": "#FFFFFF",
+          "design_tokens": ["color:missing"],
+          "spacing": "3",
+          "font_size": 7,
+          "font_family": "Comic Sans MS",
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "btnDelete",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "削除する",
+          "accessible_name": "削除する",
+          "action": "delete",
+          "tab_index": 4,
+          "destructive_action": true,
+          "provenance": "declared-model"
+        }
+      ]
+    },
+    {
+      "screen_id": "BadList2",
+      "screen_type": "list",
+      "source_file": "examples/sample-business-ui/violations.ui.json",
+      "components": [
+        {
+          "component_id": "search2",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "検索する",
+          "accessible_name": "検索",
+          "action": "search",
+          "tab_index": 1,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "add2",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "新規",
+          "accessible_name": "新規",
+          "action": "add",
+          "tab_index": 2,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "edit2",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "編集",
+          "accessible_name": "編集",
+          "action": "edit",
+          "tab_index": 3,
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "refresh2",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "更新",
+          "accessible_name": "更新",
+          "action": "refresh",
+          "tab_index": 4,
+          "shortcut": "F5",
+          "provenance": "declared-model"
+        },
+        {
+          "component_id": "grid2",
+          "component_type": "DataGridView",
+          "role": "grid",
+          "tab_index": 5,
+          "provenance": "declared-model"
+        }
+      ]
+    },
+    {
+      "screen_id": "BadView",
+      "screen_type": "view",
+      "source_file": "examples/sample-business-ui/violations.ui.json",
+      "components": [
+        {
+          "component_id": "btnEdit",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "編集",
+          "accessible_name": "編集",
+          "action": "edit",
+          "tab_index": 1,
+          "provenance": "declared-model"
+        }
+      ]
+    },
+    {
+      "screen_id": "BadEdit",
+      "screen_type": "edit",
+      "source_file": "examples/sample-business-ui/violations.ui.json",
+      "components": [
+        {
+          "component_id": "btnDelete",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "削除する",
+          "accessible_name": "削除する",
+          "action": "delete",
+          "tab_index": 1,
+          "destructive_action": true,
+          "confirmation": {"declared": false},
+          "provenance": "declared-model"
+        }
+      ]
+    }
+  ]
+}

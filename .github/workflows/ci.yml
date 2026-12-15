@@ -1,0 +1,114 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: fmt
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: test (locked)
+        run: cargo test --workspace --locked
+      - name: build release (locked)
+        run: cargo build --workspace --release --locked
+      - name: validate contract
+        run: cargo run --locked -p ui-ux-analyzer-cli -- validate-contract
+      - name: clean sample passes strict
+        run: cargo run --locked -p ui-ux-analyzer-cli -- check --strict
+      - name: violation sample exits 1
+        run: |
+          set +e
+          cargo run --locked -p ui-ux-analyzer-cli -- check \
+            --contract examples/sample-business-ui/ui-ux.contract.json --format json > /tmp/uiux-violations.json
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python3 -c "import json; d=json.load(open('/tmp/uiux-violations.json')); assert d['summary']['diagnostics'] > 0; assert any(x['rule_id']=='UX-RS-001' for x in d['diagnostics'])"
+      - name: strict fails closed on unresolved (expects 2)
+        run: |
+          set +e
+          cargo run --locked -p ui-ux-analyzer-cli -- check --strict \
+            --contract examples/sample-business-ui/unresolved.contract.json
+          code=$?
+          set -e
+          test "$code" -eq 2
+      - name: common core builds without the JSON adapter
+        run: cargo build --locked -p ui-ux-analyzer-cli --no-default-features
+      - name: dependency directions
+        run: |
+          cargo metadata --no-deps --format-version 1 > /tmp/uiux-meta.json
+          python3 - <<'PY'
+          import json
+          m = json.load(open('/tmp/uiux-meta.json'))
+          pkgs = {p['name']: p for p in m['packages']}
+          deps = lambda n: {d['name'] for d in pkgs[n]['dependencies']}
+          assert 'ui-ux-adapter-json' not in deps('ui-ux-analyzer'), 'analyzer must not depend on an adapter'
+          assert 'ui-ux-analyzer' not in deps('ui-ux-adapter-json'), 'adapter must not depend on the engine'
+          assert 'ui-ux-adapter-json' not in deps('ui-ux-model'), 'model must not depend on an adapter'
+          assert 'ui-ux-contract' not in deps('ui-ux-adapter-json')
+          assert 'ui-ux-adapter-json' in deps('ui-ux-analyzer-cli')
+          print('dependency directions OK')
+          PY
+      - name: sarif is valid and deterministic
+        run: |
+          cargo run --locked -p ui-ux-analyzer-cli -- check \
+            --contract examples/sample-business-ui/ui-ux.contract.json --format sarif > /tmp/uiux-1.sarif || true
+          cargo run --locked -p ui-ux-analyzer-cli -- check \
+            --contract examples/sample-business-ui/ui-ux.contract.json --format sarif > /tmp/uiux-2.sarif || true
+          cmp /tmp/uiux-1.sarif /tmp/uiux-2.sarif
+          python3 -c "import json; d=json.load(open('/tmp/uiux-1.sarif')); assert d['version']=='2.1.0'; assert d['runs'][0]['tool']['driver']['rules']; assert d['runs'][0]['results']"
+      - name: contract weakening is detected (expects 1)
+        run: |
+          python3 - <<'PY'
+          import json
+          d=json.load(open('ui-ux.contract.json'))
+          d['accessibility']['min_contrast_ratio']=3.0
+          d['exceptions']=[{"rule":"UX-RS-001","glob":"legacy/**","reason":"probe"}]
+          json.dump(d, open('/tmp/uiux-candidate.json','w'), indent=2)
+          PY
+          set +e
+          cargo run --locked -p ui-ux-analyzer-cli -- diff-contract \
+            --trusted ui-ux.contract.json --candidate /tmp/uiux-candidate.json
+          code=$?
+          set -e
+          test "$code" -eq 1
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.89"
+      - uses: Swatinem/rust-cache@v2
+      - name: check under MSRV (locked)
+        run: cargo check --workspace --locked
+      - name: test under MSRV (locked)
+        run: cargo test --workspace --locked
+
+  portability:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: test
+        run: cargo test --workspace --locked

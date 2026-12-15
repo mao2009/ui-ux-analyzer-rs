@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "screens": [
+    {
+      "screen_id": "UnresolvedList",
+      "screen_type": "list",
+      "source_file": "examples/sample-business-ui/unresolved.ui.json",
+      "components": [
+        {
+          "component_id": "btnSearch",
+          "component_type": "Button",
+          "role": "button",
+          "visible_text": "検索",
+          "accessible_name": "検索",
+          "action": "search",
+          "tab_index": 1,
+          "unresolved": [
+            {
+              "attribute": "visible_text",
+              "reason": "text comes from a runtime data source"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
