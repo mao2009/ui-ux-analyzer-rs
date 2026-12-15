@@ -48,6 +48,18 @@ pub fn convert(text: &str, file: &str) -> Result<Extraction, AdapterError> {
         }
     };
     model.normalize()?;
+    if model.screens.is_empty() {
+        return Ok(Extraction {
+            files: 0,
+            screens: Vec::new(),
+            issues: vec![ExtractIssue {
+                file: file.to_string(),
+                line: None,
+                column: None,
+                message: "UI model declares no screens; nothing would be inspected".into(),
+            }],
+        });
+    }
     for screen in &mut model.screens {
         screen.source_file = Some(file.to_string());
         for component in &mut screen.components {
@@ -91,6 +103,22 @@ mod tests {
         assert!(extraction.screens.is_empty());
         assert_eq!(extraction.issues.len(), 1);
         assert!(extraction.issues[0].message.contains("parse error"));
+    }
+
+    #[test]
+    fn empty_model_is_unresolved_but_an_empty_screen_is_valid() {
+        let extraction = convert(r#"{"schema_version":1,"screens":[]}"#, "empty.ui.json").unwrap();
+        assert!(extraction.screens.is_empty());
+        assert_eq!(extraction.issues.len(), 1);
+        assert!(extraction.issues[0].message.contains("no screens"));
+
+        let extraction = convert(
+            r#"{"schema_version":1,"screens":[{"screen_id":"S","screen_type":"list","components":[]}]}"#,
+            "screen.ui.json",
+        )
+        .unwrap();
+        assert_eq!(extraction.screens.len(), 1);
+        assert!(extraction.issues.is_empty());
     }
 
     #[test]

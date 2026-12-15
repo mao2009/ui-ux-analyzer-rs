@@ -256,6 +256,33 @@ fn tokens(contract: &Contract, screen: &Screen, component: &Component, out: &mut
             );
         }
     }
+    // Token-kind validation is independent of which individual rules are
+    // enabled: a spacing token in a colour attribute is never valid.
+    for (attribute, value, expected) in [
+        ("foreground", component.foreground.as_deref(), "color"),
+        ("background", component.background.as_deref(), "color"),
+        ("spacing", component.spacing.as_deref(), "spacing"),
+        ("font_family", component.font_family.as_deref(), "font"),
+    ] {
+        let Some(value) = value else { continue };
+        match contract.tokens.resolve(value) {
+            Ok((kind, _)) if kind != expected => out.push(unresolved_diagnostic(
+                contract,
+                screen,
+                component,
+                &format!("{attribute}: token {value:?} is of kind {kind}, expected {expected}"),
+                "tokens",
+            )),
+            Err(message) if value.contains(':') => out.push(unresolved_diagnostic(
+                contract,
+                screen,
+                component,
+                &format!("{attribute}: {message}"),
+                "tokens",
+            )),
+            _ => {}
+        }
+    }
     if contract.tokens.forbid_raw_values {
         for (attribute, value) in [
             ("foreground", component.foreground.as_deref()),
@@ -1353,6 +1380,52 @@ mod regression_tests {
         icon.action = Some("save".into());
         let diagnostics = evaluate(&icon_contract, &[screen("S", "list", vec![icon])], &[]);
         assert!(!diagnostics.iter().any(|item| item.rule_id == "UX-RS-001"));
+    }
+
+    #[test]
+    fn token_kind_is_checked_without_optional_rules() {
+        let contract = contract(
+            r##","tokens":{"color":{"primary":{"value":"#000000"}},"spacing":{"sm":{"value":"8"}},"font":{"body":{"value":"Arial"}}}"##,
+        );
+        let cases = [
+            ("foreground", "spacing:sm", Some("expected color")),
+            ("background", "font:body", Some("expected color")),
+            ("spacing", "color:primary", Some("expected spacing")),
+            ("font_family", "spacing:sm", Some("expected font")),
+            ("foreground", "color:missing", None),
+        ];
+        for (attribute, value, expected) in cases {
+            let mut item = component("c", "Panel");
+            match attribute {
+                "foreground" => item.foreground = Some(value.into()),
+                "background" => item.background = Some(value.into()),
+                "spacing" => item.spacing = Some(value.into()),
+                _ => item.font_family = Some(value.into()),
+            }
+            let diagnostics = evaluate(&contract, &[screen("S", "list", vec![item])], &[]);
+            let finding = diagnostics
+                .iter()
+                .find(|diagnostic| diagnostic.rule_id == "UX-RS-012");
+            match expected {
+                Some(text) => assert!(
+                    finding
+                        .map(|item| item.message.contains(text))
+                        .unwrap_or(false),
+                    "{attribute}={value}: {diagnostics:#?}"
+                ),
+                None => assert!(finding.is_some(), "{attribute}={value}"),
+            }
+        }
+
+        let mut valid = component("ok", "Panel");
+        valid.foreground = Some("color:primary".into());
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![valid])], &[]);
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+
+        let mut raw = component("raw", "Panel");
+        raw.foreground = Some("#000000".into());
+        let diagnostics = evaluate(&contract, &[screen("S", "list", vec![raw])], &[]);
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
     }
 
     #[test]

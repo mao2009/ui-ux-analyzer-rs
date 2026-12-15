@@ -357,3 +357,35 @@ fn init_refuses_a_symlinked_parent_directory() {
     assert!(!outside.join("ui-ux.contract.json").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn empty_ui_model_does_not_pass_strict() {
+    let dir = tempdir("empty-model");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.ui.json"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("empty.ui.json"),
+        r#"{"schema_version":1,"screens":[]}"#,
+    )
+    .unwrap();
+    assert_eq!(code(&run_in(&dir, &["check"])), 1);
+    assert_eq!(code(&run_in(&dir, &["check", "--strict"])), 2);
+
+    // A baseline may suppress the issue, but it cannot turn it into a pass.
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.ui.json"],"frameworks":["ui-model-json"],"baseline":"baseline.json"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("baseline.json"),
+        r#"{"schema_version":1,"entries":[{"rule_id":"UX-RS-012"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(code(&run_in(&dir, &["check"])), 1);
+    assert_eq!(code(&run_in(&dir, &["check", "--strict"])), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -320,6 +320,15 @@ pub fn diff(trusted: &Contract, candidate: &Contract) -> Vec<Weakening> {
                 "an action definition was removed",
             )),
             Some(after) => {
+                if !action.icon_only_allowed && after.icon_only_allowed {
+                    out.push(Weakening::new(
+                        "action_icon_only_allowed",
+                        format!("terminology.actions.{}.icon_only_allowed", action.action),
+                        "false",
+                        "true",
+                        "an action label may now be omitted for an icon-only component",
+                    ));
+                }
                 if after.label != action.label {
                     out.push(Weakening::new(
                         "action_label_changed",
@@ -788,6 +797,35 @@ mod tests {
         assert!(kinds.contains("spacing_allowlist_disabled"));
         // The reverse direction (enabling a check) is not a weakening.
         assert!(diff(&empty, &full).is_empty());
+    }
+
+    #[test]
+    fn icon_only_allowed_weakening_table() {
+        fn icon_contract(icon: Option<bool>) -> Contract {
+            let field = match icon {
+                Some(value) => format!(r#","icon_only_allowed":{value}"#),
+                None => String::new(),
+            };
+            contract(&format!(
+                r#"{{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],"terminology":{{"actions":[{{"action":"save","label":"保存"{field}}}]}}}}"#
+            ))
+        }
+        for (trusted, candidate, expected) in [
+            (Some(false), Some(true), true),
+            (Some(true), Some(false), false),
+            (Some(false), Some(false), false),
+            (Some(true), Some(true), false),
+            (None, Some(true), true),
+        ] {
+            let findings = diff(&icon_contract(trusted), &icon_contract(candidate));
+            let detected = findings
+                .iter()
+                .any(|item| item.kind == "action_icon_only_allowed");
+            assert_eq!(
+                detected, expected,
+                "trusted={trusted:?} candidate={candidate:?}"
+            );
+        }
     }
 
     #[test]
