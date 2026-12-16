@@ -36,8 +36,14 @@ including one suppressed by a baseline. A baseline that suppresses an
 unresolved diagnostic still yields exit 1 in non-strict mode. If the contract
 matches no files, `check` reports UX-RS-012 instead of returning 0.
 
-Exit code 2 is a configuration/input/adapter error: it is written to stderr
-only, emits no JSON, and is never reported as `outcome: "no-target"`.
+Exit code 2 has two distinct shapes:
+
+- Configuration, input, adapter and filesystem errors are written to stderr
+  only, emit no JSON, and can never be reported as `outcome: "no-target"`.
+- Strict unresolved analysis exits 2 after the normal output has already been
+  rendered, so a JSON outcome may have been printed. With no selected files
+  and `--strict`, that outcome is `no-target`: the UX-RS-012 diagnostic is
+  still what makes strict fail.
 
 ## stdout / stderr
 
@@ -88,8 +94,11 @@ JSON and SARIF stdout never contain log lines.
 | `violations` | Diagnostics remain and none is unresolved. |
 
 An empty stdout is never `no-target`; `no-target` only appears as an explicit
-`outcome` value in a JSON document. Config, IO, adapter and filesystem errors
-exit 2 on stderr without JSON, so they cannot be mistaken for `no-target`.
+`outcome` value in a JSON document. Configuration, IO, adapter and filesystem
+errors exit 2 on stderr without JSON, so they cannot be mistaken for
+`no-target`. Strict unresolved analysis is different: it exits 2 after the
+normal output, so `check --strict --format json` may print `no-target` before
+returning 2 when the contract selected no files.
 
 `summary.files` is kept for backward compatibility and counts files handled by
 an adapter (same as `summary.handled`). `summary.targets` counts files selected

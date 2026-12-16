@@ -559,3 +559,24 @@ fn invalid_contract_never_emits_a_json_outcome() {
     assert!(!output.stderr.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn strict_no_target_prints_json_then_exits_2() {
+    let dir = tempdir("strict-no-target");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["empty/**/*.ui.json"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    let output = run_in(&dir, &["check", "--strict", "--format", "json"]);
+    assert_eq!(code(&output), 2);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "no-target");
+    assert_eq!(value["summary"]["targets"], 0);
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["rule_id"] == "UX-RS-012"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
