@@ -16,6 +16,16 @@ pub enum AdapterError {
     Model(#[from] ModelError),
 }
 
+/// The kind of input an adapter consumes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum InputScope {
+    /// A declared UI model (for example JSON), not source code.
+    DeclaredModel,
+    /// Source code that the adapter parses into the common UI model.
+    #[default]
+    SourceCode,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractIssue {
     pub file: String,
@@ -57,5 +67,11 @@ impl Extraction {
 pub trait Adapter {
     fn framework(&self) -> &'static str;
     fn matches(&self, path: &Path) -> bool;
+
+    /// What this adapter consumes. Defaults to source code.
+    fn scope(&self) -> InputScope {
+        InputScope::SourceCode
+    }
+
     fn extract(&self, root: &Path, path: &Path) -> Result<Extraction, AdapterError>;
 }

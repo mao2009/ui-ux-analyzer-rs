@@ -3,7 +3,65 @@
 use serde_json::json;
 use ui_ux_analyzer::diagnostic::{self, Diagnostic};
 use ui_ux_analyzer::{CheckResult, VERSION};
-use ui_ux_contract::Severity;
+use ui_ux_contract::{Contract, Severity};
+
+use crate::adapters::ScopeReport;
+
+/// Machine-readable result of a `check` run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    NoTarget,
+    UnsupportedAdapter,
+    Pass,
+    Unresolved,
+    Violations,
+}
+
+impl Outcome {
+    /// Classifies a completed run. Precedence:
+    /// no-target > unsupported-adapter > pass > unresolved > violations.
+    ///
+    /// `pass` requires the run to be complete: every selected target handled
+    /// (`handled == targets` and `unhandled == 0`), no diagnostics, and no
+    /// baseline-suppressed unresolved diagnostic. A partially unhandled run
+    /// falls through to the diagnostic-based outcomes; unhandled files already
+    /// produce UX-RS-012 (unresolved).
+    pub fn classify(
+        targets: usize,
+        handled: usize,
+        unhandled: usize,
+        diagnostics: &[Diagnostic],
+        suppressed_unresolved: usize,
+    ) -> Self {
+        if targets == 0 {
+            return Outcome::NoTarget;
+        }
+        if handled == 0 {
+            return Outcome::UnsupportedAdapter;
+        }
+        if handled == targets
+            && unhandled == 0
+            && diagnostics.is_empty()
+            && suppressed_unresolved == 0
+        {
+            return Outcome::Pass;
+        }
+        if suppressed_unresolved > 0 || ui_ux_analyzer::has_unresolved(diagnostics) {
+            return Outcome::Unresolved;
+        }
+        Outcome::Violations
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Outcome::NoTarget => "no-target",
+            Outcome::UnsupportedAdapter => "unsupported-adapter",
+            Outcome::Pass => "pass",
+            Outcome::Unresolved => "unresolved",
+            Outcome::Violations => "violations",
+        }
+    }
+}
 
 fn severity_name(severity: Severity) -> &'static str {
     match severity {
@@ -48,7 +106,7 @@ pub fn human(diagnostics: &[Diagnostic]) {
     }
 }
 
-pub fn json(result: &CheckResult) {
+pub fn json(result: &CheckResult, outcome: Outcome, scope: &ScopeReport, contract: &Contract) {
     let errors = result
         .diagnostics
         .iter()
@@ -69,11 +127,20 @@ pub fn json(result: &CheckResult) {
         .iter()
         .filter(|diagnostic| diagnostic.precision == diagnostic::Precision::Unresolved)
         .count();
+    let declared_frameworks: Vec<&str> = contract
+        .frameworks
+        .iter()
+        .map(|framework| framework.adapter_name())
+        .collect();
     let output = json!({
         "tool": "ui-ux-analyzer",
         "version": VERSION,
+        "outcome": outcome.as_str(),
         "summary": {
             "files": result.files,
+            "targets": scope.targets,
+            "handled": result.files,
+            "unhandled": scope.unhandled,
             "screens": result.screens,
             "components": result.components,
             "diagnostics": result.diagnostics.len(),
@@ -81,6 +148,20 @@ pub fn json(result: &CheckResult) {
             "warnings": warnings,
             "infos": infos,
             "unresolved": unresolved,
+        },
+        "scope": {
+            "declared": {
+                "frameworks": declared_frameworks,
+                "include": contract.include,
+                "exclude": contract.exclude,
+            },
+            "available_adapters": scope.available_adapters,
+            "observed": {
+                "adapters": scope.observed_adapters,
+                "declared_model_files": scope.declared_model_files,
+                "source_files": scope.source_files,
+            },
+            "model_scope": scope.model_scope().as_str(),
         },
         "diagnostics": result.diagnostics,
     });
@@ -155,5 +236,88 @@ fn sarif_level(severity: Severity) -> &'static str {
         Severity::Error => "error",
         Severity::Warning => "warning",
         Severity::Info => "note",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ui_ux_analyzer::diagnostic::Precision;
+
+    fn unresolved() -> Diagnostic {
+        Diagnostic::new(
+            "UX-RS-012",
+            Severity::Warning,
+            "cannot analyze",
+            Precision::Unresolved,
+        )
+    }
+
+    fn violation() -> Diagnostic {
+        Diagnostic::new("UX-RS-001", Severity::Error, "bad", Precision::Exact)
+    }
+
+    #[test]
+    fn no_target_has_the_highest_precedence() {
+        assert_eq!(
+            Outcome::classify(0, 0, 0, &[unresolved()], 0),
+            Outcome::NoTarget
+        );
+        assert_eq!(
+            Outcome::classify(0, 0, 0, &[violation()], 0),
+            Outcome::NoTarget
+        );
+    }
+
+    #[test]
+    fn no_target_stays_no_target_when_a_baseline_suppressed_unresolved() {
+        assert_eq!(Outcome::classify(0, 0, 0, &[], 1), Outcome::NoTarget);
+    }
+
+    #[test]
+    fn unsupported_adapter_wins_over_unresolved() {
+        assert_eq!(
+            Outcome::classify(1, 0, 1, &[unresolved()], 0),
+            Outcome::UnsupportedAdapter
+        );
+    }
+
+    #[test]
+    fn clean_run_passes() {
+        assert_eq!(Outcome::classify(1, 1, 0, &[], 0), Outcome::Pass);
+    }
+
+    #[test]
+    fn unresolved_beats_violations() {
+        assert_eq!(
+            Outcome::classify(1, 1, 0, &[violation(), unresolved()], 0),
+            Outcome::Unresolved
+        );
+        assert_eq!(Outcome::classify(1, 1, 0, &[], 1), Outcome::Unresolved);
+    }
+
+    #[test]
+    fn violations_are_the_fallback() {
+        assert_eq!(
+            Outcome::classify(1, 1, 0, &[violation()], 0),
+            Outcome::Violations
+        );
+    }
+
+    #[test]
+    fn partially_unhandled_run_never_passes() {
+        // One handled model file plus one file no adapter handles.
+        assert_eq!(
+            Outcome::classify(2, 1, 1, &[unresolved()], 0),
+            Outcome::Unresolved
+        );
+        // Even a diagnostics-free incomplete run is not a pass.
+        assert_ne!(Outcome::classify(2, 1, 1, &[], 0), Outcome::Pass);
+    }
+
+    #[test]
+    fn inconsistent_scope_counts_never_pass() {
+        assert_ne!(Outcome::classify(2, 2, 1, &[], 0), Outcome::Pass);
+        assert_ne!(Outcome::classify(2, 1, 0, &[], 0), Outcome::Pass);
     }
 }

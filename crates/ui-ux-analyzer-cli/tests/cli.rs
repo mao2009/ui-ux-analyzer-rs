@@ -389,3 +389,229 @@ fn empty_ui_model_does_not_pass_strict() {
     assert_eq!(code(&run_in(&dir, &["check", "--strict"])), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+fn json_stdout(output: &Output) -> serde_json::Value {
+    serde_json::from_str(&stdout(output)).unwrap()
+}
+
+#[test]
+fn json_outcome_reports_pass_and_scope() {
+    let output = run(&["check", "--format", "json"]);
+    assert_eq!(
+        code(&output),
+        0,
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "pass");
+    assert_eq!(value["summary"]["files"], 1);
+    assert_eq!(value["summary"]["targets"], 1);
+    assert_eq!(value["summary"]["handled"], 1);
+    assert_eq!(value["summary"]["unhandled"], 0);
+    assert_eq!(value["scope"]["model_scope"], "declared");
+    assert_eq!(
+        value["scope"]["declared"]["frameworks"],
+        serde_json::json!(["ui-model-json"])
+    );
+    assert_eq!(
+        value["scope"]["available_adapters"],
+        serde_json::json!(["ui-model-json"])
+    );
+    assert_eq!(
+        value["scope"]["observed"]["adapters"],
+        serde_json::json!(["ui-model-json"])
+    );
+    assert_eq!(value["scope"]["observed"]["declared_model_files"], 1);
+    assert_eq!(value["scope"]["observed"]["source_files"], 0);
+}
+
+#[test]
+fn json_outcome_reports_violations() {
+    let dir = tempdir("outcome-violations");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.ui.json"],"frameworks":["ui-model-json"],"components":{"deny":["LegacyGrid"]}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("bad.ui.json"),
+        r#"{"schema_version":1,"screens":[{"screen_id":"S","screen_type":"list","components":[{"component_id":"g","component_type":"LegacyGrid"}]}]}"#,
+    )
+    .unwrap();
+    let output = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "violations");
+    assert_eq!(value["summary"]["targets"], 1);
+    assert_eq!(value["summary"]["handled"], 1);
+    assert_eq!(value["summary"]["unhandled"], 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn json_outcome_reports_no_target() {
+    let dir = tempdir("outcome-no-target");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["empty/**/*.ui.json"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    let output = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "no-target");
+    assert_eq!(value["summary"]["targets"], 0);
+    assert_eq!(value["summary"]["handled"], 0);
+    assert_eq!(value["summary"]["unhandled"], 0);
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["rule_id"] == "UX-RS-012"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn invalid_input_is_unresolved_not_no_target() {
+    let dir = tempdir("outcome-invalid-input");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.ui.json"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("bad.ui.json"), "{not json").unwrap();
+    let output = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "unresolved");
+    assert_ne!(value["outcome"], "no-target");
+    assert_eq!(value["summary"]["targets"], 1);
+    assert_eq!(value["summary"]["handled"], 1);
+    assert_eq!(code(&run_in(&dir, &["check", "--strict"])), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn empty_model_is_unresolved_not_no_target() {
+    let dir = tempdir("outcome-empty-model");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.ui.json"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("empty.ui.json"),
+        r#"{"schema_version":1,"screens":[]}"#,
+    )
+    .unwrap();
+    let output = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "unresolved");
+    assert_ne!(value["outcome"], "no-target");
+    assert_eq!(value["summary"]["targets"], 1);
+    assert_eq!(value["summary"]["handled"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn unhandled_input_is_unsupported_adapter_not_no_target() {
+    let dir = tempdir("outcome-unsupported");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["*.txt"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("notes.txt"), "hello\n").unwrap();
+    let output = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "unsupported-adapter");
+    assert_ne!(value["outcome"], "no-target");
+    assert_eq!(value["summary"]["targets"], 1);
+    assert_eq!(value["summary"]["handled"], 0);
+    assert_eq!(value["summary"]["unhandled"], 1);
+    assert_eq!(value["scope"]["model_scope"], "none");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn mixed_handled_and_unhandled_input_is_not_pass() {
+    let dir = tempdir("outcome-mixed");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["inputs/*"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("inputs")).unwrap();
+    std::fs::write(
+        dir.join("inputs/good.ui.json"),
+        r#"{"schema_version":1,"screens":[{"screen_id":"S","screen_type":"list","components":[]}]}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("inputs/notes.txt"), "hello\n").unwrap();
+
+    let output = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "unresolved");
+    assert_ne!(value["outcome"], "pass");
+    assert_eq!(value["summary"]["targets"], 2);
+    assert_eq!(value["summary"]["handled"], 1);
+    assert_eq!(value["summary"]["unhandled"], 1);
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["rule_id"] == "UX-RS-012"
+            && item["precision"] == "unresolved"
+            && item["source_file"] == "inputs/notes.txt"));
+    assert_eq!(code(&run_in(&dir, &["check", "--strict"])), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn invalid_contract_never_emits_a_json_outcome() {
+    let dir = tempdir("outcome-bad-contract");
+    let path = dir.join("bad.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version":1,"include":["**/*.ui.json"],"frameworks":["ui-model-json"],"surprise":true}"#,
+    )
+    .unwrap();
+    let output = run(&[
+        "check",
+        "--contract",
+        path.to_str().unwrap(),
+        "--root",
+        ".",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(code(&output), 2);
+    assert!(output.stdout.is_empty(), "no JSON outcome on config errors");
+    assert!(!output.stderr.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn strict_no_target_prints_json_then_exits_2() {
+    let dir = tempdir("strict-no-target");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["empty/**/*.ui.json"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    let output = run_in(&dir, &["check", "--strict", "--format", "json"]);
+    assert_eq!(code(&output), 2);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "no-target");
+    assert_eq!(value["summary"]["targets"], 0);
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["rule_id"] == "UX-RS-012"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

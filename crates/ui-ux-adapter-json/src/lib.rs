@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use ui_ux_model::adapter::{Adapter, AdapterError, ExtractIssue, Extraction};
+use ui_ux_model::adapter::{Adapter, AdapterError, ExtractIssue, Extraction, InputScope};
 use ui_ux_model::model::{Provenance, UiModel};
 use ui_ux_model::safefs;
 
@@ -22,6 +22,10 @@ impl Adapter for JsonModelAdapter {
 
     fn matches(&self, path: &Path) -> bool {
         path.to_string_lossy().ends_with(".ui.json")
+    }
+
+    fn scope(&self) -> InputScope {
+        InputScope::DeclaredModel
     }
 
     fn extract(&self, root: &Path, path: &Path) -> Result<Extraction, AdapterError> {
@@ -82,6 +86,11 @@ mod tests {
 
     const MODEL: &str = r#"{"schema_version":1,"screens":[{"screen_id":"S","screen_type":"list","source_file":"legacy/old.ui.json","components":[
         {"component_id":"btn","component_type":"Button","provenance":"source-code","source_location":{"file":"legacy/old.ui.json","line":3,"column":1}}]}]}"#;
+
+    #[test]
+    fn json_adapter_declares_a_model_scope() {
+        assert_eq!(JsonModelAdapter.scope(), InputScope::DeclaredModel);
+    }
 
     #[test]
     fn declared_provenance_and_paths_are_not_trusted() {
