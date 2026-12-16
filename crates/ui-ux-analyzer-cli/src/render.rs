@@ -20,9 +20,16 @@ pub enum Outcome {
 impl Outcome {
     /// Classifies a completed run. Precedence:
     /// no-target > unsupported-adapter > pass > unresolved > violations.
+    ///
+    /// `pass` requires the run to be complete: every selected target handled
+    /// (`handled == targets` and `unhandled == 0`), no diagnostics, and no
+    /// baseline-suppressed unresolved diagnostic. A partially unhandled run
+    /// falls through to the diagnostic-based outcomes; unhandled files already
+    /// produce UX-RS-012 (unresolved).
     pub fn classify(
         targets: usize,
         handled: usize,
+        unhandled: usize,
         diagnostics: &[Diagnostic],
         suppressed_unresolved: usize,
     ) -> Self {
@@ -32,7 +39,11 @@ impl Outcome {
         if handled == 0 {
             return Outcome::UnsupportedAdapter;
         }
-        if diagnostics.is_empty() && suppressed_unresolved == 0 {
+        if handled == targets
+            && unhandled == 0
+            && diagnostics.is_empty()
+            && suppressed_unresolved == 0
+        {
             return Outcome::Pass;
         }
         if suppressed_unresolved > 0 || ui_ux_analyzer::has_unresolved(diagnostics) {
@@ -249,47 +260,64 @@ mod tests {
     #[test]
     fn no_target_has_the_highest_precedence() {
         assert_eq!(
-            Outcome::classify(0, 0, &[unresolved()], 0),
+            Outcome::classify(0, 0, 0, &[unresolved()], 0),
             Outcome::NoTarget
         );
         assert_eq!(
-            Outcome::classify(0, 0, &[violation()], 0),
+            Outcome::classify(0, 0, 0, &[violation()], 0),
             Outcome::NoTarget
         );
     }
 
     #[test]
     fn no_target_stays_no_target_when_a_baseline_suppressed_unresolved() {
-        assert_eq!(Outcome::classify(0, 0, &[], 1), Outcome::NoTarget);
+        assert_eq!(Outcome::classify(0, 0, 0, &[], 1), Outcome::NoTarget);
     }
 
     #[test]
     fn unsupported_adapter_wins_over_unresolved() {
         assert_eq!(
-            Outcome::classify(1, 0, &[unresolved()], 0),
+            Outcome::classify(1, 0, 1, &[unresolved()], 0),
             Outcome::UnsupportedAdapter
         );
     }
 
     #[test]
     fn clean_run_passes() {
-        assert_eq!(Outcome::classify(1, 1, &[], 0), Outcome::Pass);
+        assert_eq!(Outcome::classify(1, 1, 0, &[], 0), Outcome::Pass);
     }
 
     #[test]
     fn unresolved_beats_violations() {
         assert_eq!(
-            Outcome::classify(1, 1, &[violation(), unresolved()], 0),
+            Outcome::classify(1, 1, 0, &[violation(), unresolved()], 0),
             Outcome::Unresolved
         );
-        assert_eq!(Outcome::classify(1, 1, &[], 1), Outcome::Unresolved);
+        assert_eq!(Outcome::classify(1, 1, 0, &[], 1), Outcome::Unresolved);
     }
 
     #[test]
     fn violations_are_the_fallback() {
         assert_eq!(
-            Outcome::classify(1, 1, &[violation()], 0),
+            Outcome::classify(1, 1, 0, &[violation()], 0),
             Outcome::Violations
         );
+    }
+
+    #[test]
+    fn partially_unhandled_run_never_passes() {
+        // One handled model file plus one file no adapter handles.
+        assert_eq!(
+            Outcome::classify(2, 1, 1, &[unresolved()], 0),
+            Outcome::Unresolved
+        );
+        // Even a diagnostics-free incomplete run is not a pass.
+        assert_ne!(Outcome::classify(2, 1, 1, &[], 0), Outcome::Pass);
+    }
+
+    #[test]
+    fn inconsistent_scope_counts_never_pass() {
+        assert_ne!(Outcome::classify(2, 2, 1, &[], 0), Outcome::Pass);
+        assert_ne!(Outcome::classify(2, 1, 0, &[], 0), Outcome::Pass);
     }
 }

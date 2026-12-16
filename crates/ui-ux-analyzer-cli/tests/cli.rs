@@ -537,6 +537,41 @@ fn unhandled_input_is_unsupported_adapter_not_no_target() {
 }
 
 #[test]
+fn mixed_handled_and_unhandled_input_is_not_pass() {
+    let dir = tempdir("outcome-mixed");
+    std::fs::write(
+        dir.join("ui-ux.contract.json"),
+        r#"{"schema_version":1,"include":["inputs/*"],"frameworks":["ui-model-json"]}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("inputs")).unwrap();
+    std::fs::write(
+        dir.join("inputs/good.ui.json"),
+        r#"{"schema_version":1,"screens":[{"screen_id":"S","screen_type":"list","components":[]}]}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("inputs/notes.txt"), "hello\n").unwrap();
+
+    let output = run_in(&dir, &["check", "--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["outcome"], "unresolved");
+    assert_ne!(value["outcome"], "pass");
+    assert_eq!(value["summary"]["targets"], 2);
+    assert_eq!(value["summary"]["handled"], 1);
+    assert_eq!(value["summary"]["unhandled"], 1);
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["rule_id"] == "UX-RS-012"
+            && item["precision"] == "unresolved"
+            && item["source_file"] == "inputs/notes.txt"));
+    assert_eq!(code(&run_in(&dir, &["check", "--strict"])), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_contract_never_emits_a_json_outcome() {
     let dir = tempdir("outcome-bad-contract");
     let path = dir.join("bad.json");

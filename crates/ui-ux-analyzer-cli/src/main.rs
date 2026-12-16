@@ -270,6 +270,7 @@ fn cmd_check(contract_path: &Path, root: &Path, format: Format, strict: bool) ->
     let outcome = render::Outcome::classify(
         scope.targets,
         result.files,
+        scope.unhandled,
         &result.diagnostics,
         baseline_outcome.suppressed_unresolved,
     );
