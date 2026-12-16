@@ -228,8 +228,10 @@ fn cmd_validate(path: &Path) -> CliResult {
 
 fn cmd_check(contract_path: &Path, root: &Path, format: Format, strict: bool) -> CliResult {
     let contract = load_contract(root, contract_path).map_err(|message| (2, message))?;
-    let extraction =
+    let analysis =
         adapters::extract_all(root, &contract).map_err(|error| (2, error.to_string()))?;
+    let extraction = analysis.extraction;
+    let scope = analysis.scope;
     let diagnostics = check_model(&contract, &extraction.screens, &extraction.issues);
     let mut result = CheckResult {
         diagnostics,
@@ -265,9 +267,15 @@ fn cmd_check(contract_path: &Path, root: &Path, format: Format, strict: bool) ->
         }
     }
 
+    let outcome = render::Outcome::classify(
+        scope.targets,
+        result.files,
+        &result.diagnostics,
+        baseline_outcome.suppressed_unresolved,
+    );
     match format {
         Format::Human => render::human(&result.diagnostics),
-        Format::Json => render::json(&result),
+        Format::Json => render::json(&result, outcome, &scope, &contract),
         Format::Sarif => render::sarif(&result.diagnostics),
     }
     eprintln!(
@@ -340,10 +348,10 @@ fn cmd_rules(format: Format) -> CliResult {
 
 fn cmd_extract(contract_path: &Path, root: &Path, format: Format) -> CliResult {
     let contract = load_contract(root, contract_path).map_err(|message| (2, message))?;
-    let extraction =
+    let analysis =
         adapters::extract_all(root, &contract).map_err(|error| (2, error.to_string()))?;
-    let issues = extraction.issues.clone();
-    let model = UiModel::from_screens(extraction.screens);
+    let issues = analysis.extraction.issues.clone();
+    let model = UiModel::from_screens(analysis.extraction.screens);
     match format {
         Format::Json => {
             println!("{}", serde_json::to_string_pretty(&model).unwrap());

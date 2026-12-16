@@ -36,6 +36,9 @@ including one suppressed by a baseline. A baseline that suppresses an
 unresolved diagnostic still yields exit 1 in non-strict mode. If the contract
 matches no files, `check` reports UX-RS-012 instead of returning 0.
 
+Exit code 2 is a configuration/input/adapter error: it is written to stderr
+only, emits no JSON, and is never reported as `outcome: "no-target"`.
+
 ## stdout / stderr
 
 - stdout: Human diagnostics, JSON, SARIF, extracted UI model, rule lists.
@@ -50,13 +53,58 @@ JSON and SARIF stdout never contain log lines.
 {
   "tool": "ui-ux-analyzer",
   "version": "0.1.0",
+  "outcome": "pass",
   "summary": {
-    "files": 2, "screens": 5, "components": 21, "diagnostics": 0,
+    "files": 2, "targets": 2, "handled": 2, "unhandled": 0,
+    "screens": 5, "components": 21, "diagnostics": 0,
     "errors": 0, "warnings": 0, "infos": 0, "unresolved": 0
+  },
+  "scope": {
+    "declared": {
+      "frameworks": ["ui-model-json"],
+      "include": ["**/*.ui.json"],
+      "exclude": ["target/**"]
+    },
+    "available_adapters": ["ui-model-json"],
+    "observed": {
+      "adapters": ["ui-model-json"],
+      "declared_model_files": 2,
+      "source_files": 0
+    },
+    "model_scope": "declared"
   },
   "diagnostics": []
 }
 ```
+
+`outcome` is the machine-readable result of `check`. Precedence, highest first:
+
+| Outcome | Meaning |
+| --- | --- |
+| `no-target` | The contract selected zero files (`summary.targets == 0`). |
+| `unsupported-adapter` | Files were selected but none was handled (`targets > 0`, `handled == 0`). |
+| `pass` | No diagnostics and no baseline-suppressed unresolved analysis. |
+| `unresolved` | At least one unresolved diagnostic remains, or one was suppressed by a baseline. |
+| `violations` | Diagnostics remain and none is unresolved. |
+
+An empty stdout is never `no-target`; `no-target` only appears as an explicit
+`outcome` value in a JSON document. Config, IO, adapter and filesystem errors
+exit 2 on stderr without JSON, so they cannot be mistaken for `no-target`.
+
+`summary.files` is kept for backward compatibility and counts files handled by
+an adapter (same as `summary.handled`). `summary.targets` counts files selected
+by the contract include/exclude globs; `summary.unhandled` is
+`targets - handled` (no adapter for the file, or its adapter is not enabled by
+the contract).
+
+`scope` describes declared versus observed input:
+
+- `declared`: the contract's frameworks, include globs and exclude globs.
+- `available_adapters`: adapters compiled into this build.
+- `observed`: adapters that handled at least one file, plus how many handled
+  files came from declared-model adapters and from source-code adapters.
+- `model_scope`: `none` (nothing handled), `declared` (only declared models),
+  `source` (only source code) or `mixed` (both).
 
 Each diagnostic contains `rule_id`, `severity`, `message`, optional `screen_id`,
 `component_id`, `source_file`, `line`, `column`, `contract_ref`, `expected`,
